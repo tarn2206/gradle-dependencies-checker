@@ -8,6 +8,7 @@ import javax.swing.tree.DefaultMutableTreeNode;
 import com.github.tarn2206.AppSettings;
 import com.github.tarn2206.actions.RefreshAction;
 import com.github.tarn2206.actions.SettingsAction;
+import com.github.tarn2206.actions.ShowOnlyUpdatableAction;
 import com.github.tarn2206.actions.SyncGradleAction;
 import com.github.tarn2206.actions.VulnerableDependenciesAction;
 import com.github.tarn2206.tooling.BuildSnapshot;
@@ -57,7 +58,12 @@ public class DependenciesView extends SimpleToolWindowPanel {
     }
 
     private void initToolbar() {
-        var actions = new DefaultActionGroup(new RefreshAction(this), new SyncGradleAction());
+        var actions = new DefaultActionGroup();
+        actions.add(new RefreshAction(this));
+        actions.add(new ShowOnlyUpdatableAction(this));
+
+        actions.addSeparator();
+        actions.add(new SyncGradleAction());
         // Reuse the IDE action, including its availability checks and project context.
         var vulnerableDependencies = ActionManager.getInstance().getAction("PCAnalyzeVulnerableDependencies");
         if (vulnerableDependencies != null) {
@@ -101,6 +107,18 @@ public class DependenciesView extends SimpleToolWindowPanel {
 
     public boolean canCheckForUpdates() {
         return !isDisposed() && isIdle() && !GradleSyncState.isSyncing(project);
+    }
+
+    public boolean isOnlyUpdatable() {
+        return tree.isOnlyUpdatable();
+    }
+
+    public void setOnlyUpdatable(boolean value) {
+        if (canFilterUpdates()) tree.setOnlyUpdatable(value);
+    }
+
+    public boolean canFilterUpdates() {
+        return !isDisposed() && isIdle() && tree.hasUpdates();
     }
 
     public void update() {
@@ -213,7 +231,12 @@ public class DependenciesView extends SimpleToolWindowPanel {
     }
 
     private void finishWorker() {
-        if (worker.decrementAndGet() == 0 && pendingUpdate && !isDisposed()) loadCached();
+        if (worker.decrementAndGet() != 0 || isDisposed()) return;
+        if (pendingUpdate) {
+            loadCached();
+            return;
+        }
+        if (!tree.hasUpdates() && tree.isOnlyUpdatable()) tree.setOnlyUpdatable(false);
     }
 
     private static boolean sameUpdateCheck(Dependency first, Dependency second) {

@@ -34,6 +34,7 @@ public class MyTreeCellRenderer extends ColoredTreeCellRenderer {
         if (obj instanceof String str) {
             setIcon(getNodeIcon(node));
             append(str);
+            if ("Plugins".equals(str)) appendUpdateCount(node);
         } else if (obj instanceof Dependency dependency) {
             renderDependency(node, dependency);
         } else if (obj instanceof Throwable) {
@@ -42,6 +43,11 @@ public class MyTreeCellRenderer extends ColoredTreeCellRenderer {
         } else if (obj != null) {
             append(obj.toString());
         }
+    }
+
+    private void appendUpdateCount(DefaultMutableTreeNode node) {
+        var count = UpdatesTreeModel.updateCount(node);
+        if (count > 0) append(" (" + count + " updates)", GRAYED_ATTRIBUTES);
     }
 
     private Icon getNodeIcon(DefaultMutableTreeNode node) {
@@ -61,6 +67,7 @@ public class MyTreeCellRenderer extends ColoredTreeCellRenderer {
         } else if (dependency.getLatestVersion() != null)
             attributes = HAS_NEW_VERSION_ATTRIBUTES;
         append(dependency.coordinateText(), attributes);
+        if (!dependency.hasGroup() && dependency.getVersion() == null) appendUpdateCount(node);
 
         var resolved = dependency.resolvedVersion();
         var versionColor = dependency.getLatestVersion() == null ? REGULAR_ATTRIBUTES : OUTDATED_VERSION_ATTRIBUTES;

@@ -4,7 +4,6 @@ import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 import javax.swing.ToolTipManager;
 import javax.swing.tree.DefaultMutableTreeNode;
-import javax.swing.tree.DefaultTreeModel;
 import javax.swing.tree.TreePath;
 
 import com.github.tarn2206.tooling.BuildSnapshot;
@@ -17,12 +16,25 @@ import com.intellij.ui.treeStructure.Tree;
  */
 final class DependenciesTree extends Tree {
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
-    private final DefaultTreeModel model = new DefaultTreeModel(root);
+    private final UpdatesTreeModel model = new UpdatesTreeModel(root);
 
     DependenciesTree() {
         setModel(model);
         setCellRenderer(new MyTreeCellRenderer());
         ToolTipManager.sharedInstance().registerComponent(this);
+    }
+
+    boolean isOnlyUpdatable() {
+        return model.isOnlyUpdatable();
+    }
+
+    void setOnlyUpdatable(boolean value) {
+        model.setOnlyUpdatable(value);
+        for (int row = 0; row < getRowCount(); row++) expandRow(row);
+    }
+
+    boolean hasUpdates() {
+        return UpdatesTreeModel.updateCount(root) > 0;
     }
 
     void showLoading() {
@@ -32,17 +44,34 @@ final class DependenciesTree extends Tree {
     }
 
     void refreshRow(DefaultMutableTreeNode node) {
-        model.nodeChanged(node);
+        if (model.isOnlyUpdatable()) {
+            refreshFilteredRows();
+            return;
+        }
+        for (var current = node; current != null; current = (DefaultMutableTreeNode) current.getParent()) {
+            model.nodeChanged(current);
+        }
     }
 
     void refreshRows(Predicate<Dependency> matches) {
+        if (model.isOnlyUpdatable()) {
+            refreshFilteredRows();
+            return;
+        }
         var nodes = root.depthFirstEnumeration();
         while (nodes.hasMoreElements()) {
             var node = (DefaultMutableTreeNode)nodes.nextElement();
             if (node.getUserObject() instanceof Dependency dependency && matches.test(dependency)) {
-                model.nodeChanged(node);
+                refreshRow(node);
             }
         }
+        repaint();
+    }
+
+    private void refreshFilteredRows() {
+        // A completed check can make a previously hidden dependency and its modules visible.
+        model.reload();
+        for (var row = 0; row < getRowCount(); row++) expandRow(row);
     }
 
     void showSnapshot(BuildSnapshot snapshot, BiConsumer<Dependency, DefaultMutableTreeNode> checkUpdate) {
@@ -92,6 +121,11 @@ final class DependenciesTree extends Tree {
             root.setUserObject(error);
             model.nodeChanged(root);
         } else {
+            if (model.isOnlyUpdatable()) {
+                node.insert(new DefaultMutableTreeNode(error), 0);
+                refreshFilteredRows();
+                return;
+            }
             model.insertNodeInto(new DefaultMutableTreeNode(error), node, 0);
             model.nodeChanged(node);
             expandPath(new TreePath(node.getPath()));
