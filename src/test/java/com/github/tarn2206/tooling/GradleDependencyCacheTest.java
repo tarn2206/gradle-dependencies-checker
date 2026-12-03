@@ -3,7 +3,11 @@ package com.github.tarn2206.tooling;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+
+import com.intellij.openapi.progress.ProcessCanceledException;
 
 import org.junit.Test;
 import static org.junit.Assert.assertEquals;
@@ -13,6 +17,22 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class GradleDependencyCacheTest {
+    @Test
+    public void invalidatedOldWorkerDoesNotStartAnotherGradleLoad() {
+        var allowed = new AtomicBoolean(true);
+        var loads = new AtomicInteger();
+        var reference = new AtomicReference<GradleDependencyCache>();
+        var cache = new GradleDependencyCache(() -> {
+            loads.incrementAndGet();
+            allowed.set(false);
+            reference.get().invalidate();
+            return snapshot();
+        });
+        reference.set(cache);
+        assertThrows(ProcessCanceledException.class, () -> cache.getWhileCurrent(allowed::get));
+        assertEquals(1, loads.get());
+    }
+
     @Test
     public void cachesSuccessfulLoadsAndRetriesFailures() {
         var loads = new AtomicInteger();

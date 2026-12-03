@@ -17,16 +17,17 @@ import com.intellij.uiDesigner.core.GridConstraints;
 import com.intellij.uiDesigner.core.GridLayoutManager;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
+import lombok.Getter;
 
-public class SettingsDialog extends DialogWrapper
-{
-    private final AppSettings settings = AppSettings.getInstance();
+public class SettingsDialog extends DialogWrapper {
+    @Getter
+    private final AppSettings settings = AppSettings.load();
     private JBCheckBox ignoreUnstable;
+    private JBCheckBox autoRefresh;
     private JBTextField unstablePatterns;
     private RepositoryTable table;
 
-    public SettingsDialog()
-    {
+    public SettingsDialog() {
         super(true);
         setResizable(false);
         setTitle("Dependency Updates");
@@ -34,82 +35,69 @@ public class SettingsDialog extends DialogWrapper
     }
 
     @Override
-    protected JComponent createCenterPanel()
-    {
-        var layout = new GridLayoutManager(5, 1);
+    protected JComponent createCenterPanel() {
+        var layout = new GridLayoutManager(7, 1);
         layout.setMargin(JBUI.insets(5));
         var panel = new JPanel(layout);
 
-        addRepositoryTable(panel);
-        panel.add(createUnstableCheckBox(), new GridConstraints(3, 0, 1, 1, 8, 0, 3, 0, null, null, null));
-        panel.add(createUnstableTextField(), new GridConstraints(4, 0, 1, 1, 0, 3, 3, 0, null, null, null));
+        panel.add(new JLabel("Maven Repository"), gridConstraints(0, 0, 0));
+        table = new RepositoryTable();
+        table.setPreferredSize(new Dimension(810, 240));
+        panel.add(table, gridConstraints(1, 0, 0));
+        var hint = createHintLabel("To authenticate the private maven repository, include the credentials in the URL, e.g., https://username:password@your-repo.com");
+        panel.add(hint, gridConstraints(2, 0, 1));
+
+        autoRefresh = new JBCheckBox("Automatically refresh dependency updates");
+        autoRefresh.setToolTipText("Refresh once after Gradle sync completes successfully");
+        autoRefresh.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
+        panel.add(autoRefresh, gridConstraints(3, 0, 0));
+
+        ignoreUnstable = new JBCheckBox("Ignore unstable version");
+        ignoreUnstable.addActionListener(e -> unstablePatterns.setEnabled(ignoreUnstable.isSelected()));
+        panel.add(ignoreUnstable, gridConstraints(4, 0, 0));
+        unstablePatterns = new JBTextField();
+        panel.add(unstablePatterns, gridConstraints(5, 0, 3));
+        hint = createHintLabel("Comma separated list of unstable version patterns");
+        panel.add(hint, gridConstraints(6, 0, 4));
 
         loadSettings();
 
         return panel;
     }
 
-    private void addRepositoryTable(JPanel panel)
-    {
-        var label = new JLabel("Maven Repository");
-        panel.add(label, new GridConstraints(0, 0, 1, 1, 8, 0, 0, 0, null, null, null));
-
-        table = new RepositoryTable();
-        table.setPreferredSize(new Dimension(810, 240));
-        panel.add(table, new GridConstraints(1, 0, 1, 1, 0, 3, 3, 2, null, new Dimension(780, 240), null));
-        addHint(panel, 2, 0, "To authenticate the private maven repository, include the credentials in the URL, e.g., https://username:password@your-repo.com");
+    private GridConstraints gridConstraints(int row, int column, int indent) {
+        var constraints = new GridConstraints();
+        constraints.setRow(row);
+        constraints.setColumn(column);
+        constraints.setFill(GridConstraints.FILL_BOTH);
+        constraints.setAnchor(GridConstraints.ANCHOR_NORTHWEST);
+        constraints.setIndent(indent);
+        return constraints;
     }
 
-    private JPanel createUnstableCheckBox()
-    {
-        ignoreUnstable = new JBCheckBox("Ignore unstable version");
-        ignoreUnstable.addActionListener(e -> unstablePatterns.setEnabled(ignoreUnstable.isSelected()));
-
-        var layout = new GridLayoutManager(1, 1);
-        layout.setMargin(JBUI.insetsTop(10));
-        var panel = new JPanel(layout);
-        panel.add(ignoreUnstable, new GridConstraints(0, 0, 1, 1, 8, 0, 3, 0, null, null, null));
-        return panel;
-    }
-
-    private JPanel createUnstableTextField()
-    {
-        var layout = new GridLayoutManager(2, 2);
-        layout.setVGap(0);
-        var panel = new JPanel(layout);
-        unstablePatterns = new JBTextField();
-        panel.add(unstablePatterns, new GridConstraints(0, 1, 1, 1, 0, 3, 3, 3, null, null, null));
-        addHint(panel, 1, 1, "Comma separated list of unstable version patterns");
-        return panel;
-    }
-
-    private void addHint(JPanel panel, int row, int column, String text)
-    {
+    private JLabel createHintLabel(String text) {
         var hint = new JLabel(text);
         hint.setForeground(UIUtil.getContextHelpForeground());
-        if (SystemInfo.isMac)
-        {
+        if (SystemInfo.isMac) {
             var font = hint.getFont();
             var size = font.getSize2D();
             font = new FontUIResource(font.deriveFont(size - JBUIScale.scale(1))); // Allow to reset the font by UI
             hint.setFont(font);
         }
-        hint.setBorder(BorderFactory.createEmptyBorder(0, 8, 0, 0));
-        panel.add(hint, new GridConstraints(row, column, 1, 1, 0, 3, 3, 3, null, null, null));
+        return hint;
     }
 
-    public void loadSettings()
-    {
+    public void loadSettings() {
         table.setRepos(settings.getRepos());
-
+        autoRefresh.setSelected(settings.isAutoRefresh());
         ignoreUnstable.setSelected(settings.isIgnoreUnstable());
         unstablePatterns.setEnabled(settings.isIgnoreUnstable());
         unstablePatterns.setText(settings.getUnstablePatterns());
     }
 
-    public void saveSettings()
-    {
+    public void saveSettings() {
         settings.setRepos(table.getRepos());
+        settings.setAutoRefresh(autoRefresh.isSelected());
         settings.setIgnoreUnstable(ignoreUnstable.isSelected());
         settings.setUnstablePatterns(unstablePatterns.getText());
     }

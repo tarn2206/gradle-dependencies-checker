@@ -1,6 +1,7 @@
 package com.github.tarn2206.ui;
 
 import java.awt.Color;
+import java.util.StringJoiner;
 import javax.swing.Icon;
 import javax.swing.JTree;
 import javax.swing.tree.DefaultMutableTreeNode;
@@ -24,7 +25,6 @@ public class MyTreeCellRenderer extends ColoredTreeCellRenderer {
     private static final SimpleTextAttributes HAS_NEW_VERSION_ATTRIBUTES = new SimpleTextAttributes(STYLE_WAVED, null, new JBColor(new Color(0xE66F04), new Color(0xF2C55C)));
     private static final SimpleTextAttributes HAS_ERROR_ATTRIBUTES = new SimpleTextAttributes(STYLE_WAVED, null, new JBColor(new Color(0xF50000), new Color(0xF65354)));
     private static final SimpleTextAttributes NEW_VERSION_ATTRIBUTES = new SimpleTextAttributes(STYLE_PLAIN, new JBColor(new Color(0x1193E3), new Color(0x50CBF4)));
-    private static final SimpleTextAttributes OUTDATED_VERSION_ATTRIBUTES = new SimpleTextAttributes(STYLE_PLAIN, new JBColor(new Color(0xE66F04), new Color(0xF2C55C)));
 
     @Override
     public void customizeCellRenderer(@NotNull JTree tree, Object value, boolean selected, boolean expanded, boolean leaf, int row, boolean hasFocus) {
@@ -57,36 +57,43 @@ public class MyTreeCellRenderer extends ColoredTreeCellRenderer {
     private void renderDependency(DefaultMutableTreeNode node, Dependency dependency) {
         setIcon(dependency.hasGroup() ? Nodes.PpLib : getNodeIcon(node));
 
-        var attributes = REGULAR_ATTRIBUTES;
-        if (StringUtils.isNotBlank(dependency.getError())) {
-            attributes = HAS_ERROR_ATTRIBUTES;
-            setToolTipText("<html>" + StringUtil.escapeXmlEntities(dependency.getError())
-                                                .replace("\r\n", "\n")
-                                                .replace("\n", "<br>")
-                           + "</html>");
-        } else if (dependency.getLatestVersion() != null)
-            attributes = HAS_NEW_VERSION_ATTRIBUTES;
-        append(dependency.coordinateText(), attributes);
-        if (!dependency.hasGroup() && dependency.getVersion() == null) appendUpdateCount(node);
+        if (!dependency.hasGroup() && dependency.getVersion() == null) {
+            append(dependency.coordinateText());
+            appendUpdateCount(node);
+        } else {
+            var attributes = REGULAR_ATTRIBUTES;
+            if (StringUtils.isNotBlank(dependency.getError())) {
+                attributes = HAS_ERROR_ATTRIBUTES;
+                setToolTipText("<html>" + StringUtil.escapeXmlEntities(dependency.getError())
+                                                    .replace("\r\n", "\n")
+                                                    .replace("\n", "<br>")
+                               + "</html>");
+            } else if (dependency.getLatestVersion() != null)
+                attributes = HAS_NEW_VERSION_ATTRIBUTES;
 
-        var resolved = dependency.resolvedVersion();
-        var versionColor = dependency.getLatestVersion() == null ? REGULAR_ATTRIBUTES : OUTDATED_VERSION_ATTRIBUTES;
-        if (dependency.getVersion() != null) {
-            append(":");
-            append(dependency.getVersion(), resolved.isEmpty() ? versionColor : GRAYED_ATTRIBUTES);
-        }
-        if (!resolved.isEmpty()) {
-            append(" [");
-            append(String.join(", ", resolved), versionColor);
-            append("]");
-        }
-        if (dependency.getLatestVersion() != null) {
-            append(" → ");
-            append(dependency.availableUpdatesText(), NEW_VERSION_ATTRIBUTES);
+            append(coordinateText(dependency), attributes);
+            if (dependency.getLatestVersion() != null) {
+                append(" → ");
+                append(dependency.availableUpdatesText(), NEW_VERSION_ATTRIBUTES);
+            }
         }
 
         if (dependency.getStatus() != null) {
             append(", " + dependency.getStatus(), GRAYED_ATTRIBUTES);
         }
+    }
+
+    private static String coordinateText(Dependency dependency) {
+        var sb = new StringBuilder();
+        sb.append(dependency.coordinateText());
+        if (dependency.getVersion() != null) {
+            sb.append(":").append(dependency.getVersion());
+        }
+
+        var joiner = new StringJoiner(", ", " (", ")");
+        joiner.setEmptyValue("");
+        dependency.resolvedVersion().forEach(joiner::add);
+        sb.append(joiner);
+        return sb.toString();
     }
 }

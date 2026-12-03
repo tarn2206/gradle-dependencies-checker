@@ -11,8 +11,11 @@ import com.github.tarn2206.actions.SettingsAction;
 import com.github.tarn2206.actions.ShowOnlyUpdatableAction;
 import com.github.tarn2206.actions.SyncGradleAction;
 import com.github.tarn2206.actions.VulnerableDependenciesAction;
+import com.github.tarn2206.editor.DependencyUpdateHighlights;
+import com.github.tarn2206.editor.DependencyUpdateRefresh;
 import com.github.tarn2206.tooling.BuildSnapshot;
 import com.github.tarn2206.tooling.Dependency;
+import com.github.tarn2206.tooling.DependencyRefreshState;
 import com.github.tarn2206.tooling.GradleDependencyCache;
 import com.github.tarn2206.tooling.GradleSyncState;
 import com.github.tarn2206.tooling.MavenUtils;
@@ -38,7 +41,8 @@ public class DependenciesView extends SimpleToolWindowPanel {
     private final ToolWindow toolWindow;
     private final Alarm syncRefreshAlarm;
     private final DependenciesTree tree = new DependenciesTree();
-    private boolean pendingUpdate;
+    private final DependencyRefreshState refreshState;
+    private long loadRevision;
     private final AtomicInteger worker = new AtomicInteger();
     // Only accessed on the EDT; background tasks receive individual dependencies.
     private final List<Dependency> updateList = new ArrayList<>();
@@ -47,14 +51,21 @@ public class DependenciesView extends SimpleToolWindowPanel {
         super(true, true);
         this.project = project;
         this.toolWindow = toolWindow;
+        refreshState = project.getService(DependencyRefreshState.class);
         syncRefreshAlarm = new Alarm(Alarm.ThreadToUse.SWING_THREAD, toolWindow.getDisposable());
     }
 
     public void init() {
+        tree.installNavigation(project);
         initToolbar();
         setContent(ScrollPaneFactory.createScrollPane(tree));
         subscribeToGradleSync();
-        loadCached();
+        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(DependencyUpdateRefresh.INVALIDATED, () -> {
+            if (isDisposed()) return;
+            syncRefreshAlarm.cancelAllRequests();
+            tree.showWaitingForSync();
+        });
+        loadCached(false);
     }
 
     private void initToolbar() {
@@ -77,7 +88,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         actions.add(commonActions.createCollapseAllAction(treeExpander, tree));
 
         actions.addSeparator();
-        actions.add(new SettingsAction());
+        actions.add(new SettingsAction(project));
 
         var actionToolbar = ActionManager.getInstance().createActionToolbar("Dependency Updates Toolbar", actions, true);
         actionToolbar.setTargetComponent(this);
@@ -87,14 +98,33 @@ public class DependenciesView extends SimpleToolWindowPanel {
     private void subscribeToGradleSync() {
         GradleDependencyCache.getInstance(project);
         project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(
-                GradleDependencyCache.SYNC_COMPLETED,
+                GradleDependencyCache.SYNC_STARTED,
                 () -> ApplicationManager.getApplication().invokeLater(() -> {
                     if (isDisposed()) return;
-                    // Multiple linked builds can finish syncing in a burst. Their snapshots
-                    // are invalidated immediately; defer only the expensive UI reload.
                     syncRefreshAlarm.cancelAllRequests();
-                    syncRefreshAlarm.addRequest(this::loadCached, 500);
+                    project.getService(DependencyUpdateHighlights.class).publish(project, List.of());
+                    tree.showWaitingForSync();
                 }));
+        project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(
+                GradleDependencyCache.SYNC_COMPLETED,
+                () -> ApplicationManager.getApplication().invokeLater(() -> {
+                    if (isDisposed() || !AppSettings.load().isAutoRefresh()) return;
+                    scheduleAutomaticRefresh();
+                }));
+    }
+
+    private void scheduleAutomaticRefresh() {
+        syncRefreshAlarm.cancelAllRequests();
+        syncRefreshAlarm.addRequest(() -> {
+            if (isDisposed()) return;
+            if (refreshState.takeAutomaticRefresh(AppSettings.load().isAutoRefresh(),
+                                                   GradleSyncState.isSyncing(project), isIdle())) {
+                loadCached(false);
+            } else if (refreshState.hasAutomaticRefresh()) {
+                // onSuccess can arrive before the IDE removes its running sync task.
+                scheduleAutomaticRefresh();
+            }
+        }, 500);
     }
 
     private boolean isDisposed() {
@@ -122,22 +152,25 @@ public class DependenciesView extends SimpleToolWindowPanel {
     }
 
     public void update() {
-        if (isDisposed()) return;
+        if (!canCheckForUpdates()) return;
         syncRefreshAlarm.cancelAllRequests();
+        refreshState.manualRefresh();
         GradleDependencyCache.getInstance(project).invalidate();
-        loadCached();
+        loadCached(true);
     }
 
-    private void loadCached() {
-        if (isDisposed()) return;
-        if (!isIdle()) {
-            pendingUpdate = true;
+    private void loadCached(boolean manual) {
+        if (isDisposed() || !isIdle()) return;
+        if (GradleSyncState.isSyncing(project) || (!manual && refreshState.isWaitingForSync())) {
+            tree.showWaitingForSync();
             return;
         }
-        pendingUpdate = false;
+        loadRevision = refreshState.revision();
+        refreshState.takeAutomaticRefresh(AppSettings.load().isAutoRefresh(), false, true);
         worker.set(1);
 
         updateList.clear();
+        project.getService(DependencyUpdateHighlights.class).publish(project, List.of());
         tree.showLoading();
 
         new Task.Backgroundable(project, "Load project " + project.getName(), true) {
@@ -145,19 +178,20 @@ public class DependenciesView extends SimpleToolWindowPanel {
 
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
-                snapshot = GradleDependencyCache.getInstance(project).get();
+                if (!isCurrentLoad()) return;
+                snapshot = GradleDependencyCache.getInstance(project).getWhileCurrent(DependenciesView.this::isCurrentLoad);
             }
 
             @Override
             public void onSuccess() {
-                if (isDisposed()) return;
-                var settings = AppSettings.getInstance();
+                if (isDisposed() || !isCurrentLoad()) return;
+                var settings = AppSettings.load();
                 tree.showSnapshot(snapshot, (dependency, node) -> checkForUpdate(dependency, node, settings));
             }
 
             @Override
             public void onThrowable(@NotNull Throwable error) {
-                catchError(null, error);
+                if (isCurrentLoad()) catchError(null, error);
             }
 
             @Override
@@ -196,12 +230,13 @@ public class DependenciesView extends SimpleToolWindowPanel {
         new Task.Backgroundable(project, "Check dependency updates", true) {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
+                if (!isCurrentLoad()) return;
                 MavenUtils.checkForUpdate(checked, settings);
             }
 
             @Override
             public void onSuccess() {
-                if (isDisposed()) return;
+                if (isDisposed() || !isCurrentLoad()) return;
                 dependency.setLatestVersion(checked.getLatestVersion());
                 dependency.setAvailableUpdates(checked.getAvailableUpdates());
                 dependency.setError(checked.getError());
@@ -219,6 +254,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
 
             @Override
             public void onThrowable(@NotNull Throwable error) {
+                if (!isCurrentLoad()) return;
                 dependency.setStatus(null);
                 catchError(node, error);
             }
@@ -232,11 +268,20 @@ public class DependenciesView extends SimpleToolWindowPanel {
 
     private void finishWorker() {
         if (worker.decrementAndGet() != 0 || isDisposed()) return;
-        if (pendingUpdate) {
-            loadCached();
+        if (refreshState.hasAutomaticRefresh()) {
+            scheduleAutomaticRefresh();
+            return;
+        }
+        if (!isCurrentLoad()) {
+            tree.showWaitingForSync();
             return;
         }
         if (!tree.hasUpdates() && tree.isOnlyUpdatable()) tree.setOnlyUpdatable(false);
+        project.getService(DependencyUpdateHighlights.class).publish(project, updateList);
+    }
+
+    private boolean isCurrentLoad() {
+        return loadRevision == refreshState.revision() && !GradleSyncState.isSyncing(project);
     }
 
     private static boolean sameUpdateCheck(Dependency first, Dependency second) {

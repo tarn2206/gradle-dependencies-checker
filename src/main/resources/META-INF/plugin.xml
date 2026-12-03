@@ -12,6 +12,12 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationService serviceImplementation="com.github.tarn2206.AppSettings"/>
+        <localInspection shortName="GradleDependencyUpdate"
+                         displayName="Gradle dependency update available"
+                         groupName="Gradle"
+                         enabledByDefault="true" level="WARNING"
+                         language=""
+                         implementationClass="com.github.tarn2206.editor.DependencyUpdateInspection"/>
         <toolWindow id="Dependency Updates"
                     icon="/icons/toolWindow.svg"
                     anchor="right" doNotActivateOnStart="true"

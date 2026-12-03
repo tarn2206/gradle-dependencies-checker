@@ -1,0 +1,19 @@
+<html><body>
+Reports newer versions of dependencies in Gradle Groovy and Kotlin scripts and
+version catalogs. Supports literal coordinates, version variables, properties,
+and library, plugin and bundle aliases from default or custom catalogs. Custom
+names and literal TOML imports are read from Gradle settings, including
+<code>defaultLibrariesExtensionName</code>. Catalog warnings
+highlight aliases and inline or referenced version declarations.
+Run <b>Check Dependency Updates</b>
+to populate the results. Hover over the warning to see the available version.
+At aliases and variable references, use <b>Go to version declaration</b> to open
+and select the original version without changing it. At literal version warnings,
+use <b>Change to &lt;version&gt;</b> in the tooltip or Alt+Enter. Updating shared variables or catalog versions
+therefore affects their other consumers. Changes can be undone.
+<b>Update all dependencies in file</b> applies all unambiguous updates referenced
+by the file in one undoable operation, including catalog and property declarations.
+This action is unavailable when shared declarations require conflicting versions.
+Computed versions, dependency map notation, rich version constraints, published
+catalogs, and computed catalog names or paths are not supported. Unknown expressions are skipped.
+</body></html>
