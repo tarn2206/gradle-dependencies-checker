@@ -19,7 +19,7 @@ public class DependencyTreeVersionChangeTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
-        var settings = AppSettings.load();
+        var settings = AppSettings.getInstance();
         boolean previous = settings.isAutoRefresh();
         Disposer.register(getTestRootDisposable(), () -> settings.setAutoRefresh(previous));
         settings.setAutoRefresh(true);

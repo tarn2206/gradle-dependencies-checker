@@ -17,13 +17,11 @@ import com.intellij.uiDesigner.core.GridConstraints;
 import com.intellij.uiDesigner.core.GridLayoutManager;
 import com.intellij.util.ui.JBUI;
 import com.intellij.util.ui.UIUtil;
-import lombok.Getter;
 
 public class SettingsDialog extends DialogWrapper {
-    @Getter
-    private final AppSettings settings = AppSettings.load();
     private JBCheckBox ignoreUnstable;
     private JBCheckBox autoRefresh;
+    private JBCheckBox previewImpact;
     private JBTextField unstablePatterns;
     private RepositoryTable table;
 
@@ -36,7 +34,7 @@ public class SettingsDialog extends DialogWrapper {
 
     @Override
     protected JComponent createCenterPanel() {
-        var layout = new GridLayoutManager(7, 1);
+        var layout = new GridLayoutManager(8, 1);
         layout.setMargin(JBUI.insets(5));
         var panel = new JPanel(layout);
 
@@ -52,13 +50,17 @@ public class SettingsDialog extends DialogWrapper {
         autoRefresh.setBorder(BorderFactory.createEmptyBorder(12, 0, 0, 0));
         panel.add(autoRefresh, gridConstraints(3, 0, 0));
 
+        previewImpact = new JBCheckBox("Preview impact before apply");
+        previewImpact.setToolTipText("Review affected declarations before changing a shared version");
+        panel.add(previewImpact, gridConstraints(4, 0, 0));
+
         ignoreUnstable = new JBCheckBox("Ignore unstable version");
         ignoreUnstable.addActionListener(e -> unstablePatterns.setEnabled(ignoreUnstable.isSelected()));
-        panel.add(ignoreUnstable, gridConstraints(4, 0, 0));
+        panel.add(ignoreUnstable, gridConstraints(5, 0, 0));
         unstablePatterns = new JBTextField();
-        panel.add(unstablePatterns, gridConstraints(5, 0, 3));
+        panel.add(unstablePatterns, gridConstraints(6, 0, 3));
         hint = createHintLabel("Comma separated list of unstable version patterns");
-        panel.add(hint, gridConstraints(6, 0, 4));
+        panel.add(hint, gridConstraints(7, 0, 4));
 
         loadSettings();
 
@@ -88,16 +90,20 @@ public class SettingsDialog extends DialogWrapper {
     }
 
     public void loadSettings() {
+        var settings = AppSettings.getInstance();
         table.setRepos(settings.getRepos());
         autoRefresh.setSelected(settings.isAutoRefresh());
+        previewImpact.setSelected(settings.isPreviewImpact());
         ignoreUnstable.setSelected(settings.isIgnoreUnstable());
         unstablePatterns.setEnabled(settings.isIgnoreUnstable());
         unstablePatterns.setText(settings.getUnstablePatterns());
     }
 
     public void saveSettings() {
+        var settings = AppSettings.getInstance();
         settings.setRepos(table.getRepos());
         settings.setAutoRefresh(autoRefresh.isSelected());
+        settings.setPreviewImpact(previewImpact.isSelected());
         settings.setIgnoreUnstable(ignoreUnstable.isSelected());
         settings.setUnstablePatterns(unstablePatterns.getText());
     }

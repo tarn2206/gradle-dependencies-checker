@@ -90,7 +90,8 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
     }
 
     private void assertAvailabilityTracksSourceEditsAndSelection(DependenciesTree tree, PsiFile file,
-                                                               DefaultMutableTreeNode library, AnAction action, AnActionEvent event) {
+                                                                 DefaultMutableTreeNode library, AnAction action,
+                                                                 AnActionEvent event) {
         var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
         var document = PsiDocumentManager.getInstance(getProject()).getDocument(file);
         assertNotNull(document);
@@ -132,15 +133,15 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             var childFile = directory.createFile("app/build.gradle.kts", "// app\n");
             var gson = new Gson();
             var data = gson.toJson(snapshot())
-                    .replace("\"build.gradle\"", gson.toJson(rootFile.getPath()))
-                    .replace("\"app/build.gradle\"", gson.toJson(childFile.getPath()));
+                           .replace("\"build.gradle\"", gson.toJson(rootFile.getPath()))
+                           .replace("\"app/build.gradle\"", gson.toJson(childFile.getPath()));
             var tree = new DependenciesTree();
             tree.showSnapshot(gson.fromJson(data, BuildSnapshot.class), (dependency, node) -> { });
             var action = tree.navigationAction(getProject());
             var event = AnActionEvent.createEvent(action, DataContext.EMPTY_CONTEXT, null, "test", ActionUiKind.NONE, null);
             var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
             assertModulesOpenOwnBuildFiles(tree, action, event, rootFile, childFile);
-            tree.setSelectionPaths(new TreePath[]{new TreePath(root.getPath()), new TreePath(((DefaultMutableTreeNode)root.getFirstChild()).getPath())});
+            tree.setSelectionPaths(new TreePath[] { new TreePath(root.getPath()), new TreePath(((DefaultMutableTreeNode)root.getFirstChild()).getPath()) });
             action.update(event);
             assertFalse(event.getPresentation().isEnabled());
             tree.showWaitingForSync();
@@ -156,7 +157,7 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
     }
 
     private void assertModulesOpenOwnBuildFiles(DependenciesTree tree, AnAction action, AnActionEvent event,
-                                              VirtualFile rootFile, VirtualFile childFile) {
+                                                VirtualFile rootFile, VirtualFile childFile) {
         var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
         var nodes = root.depthFirstEnumeration();
         int opened = 0;
@@ -175,7 +176,8 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             var editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
             assertNotNull(editor);
             var expected = dependency.getName().equals("root") ? rootFile : childFile;
-            assertSame(PsiDocumentManager.getInstance(getProject()).getDocument(PsiManager.getInstance(getProject()).findFile(expected)),
+            assertSame(PsiDocumentManager.getInstance(getProject())
+                                         .getDocument(PsiManager.getInstance(getProject()).findFile(expected)),
                        editor.getDocument());
             assertEquals(0, editor.getCaretModel().getOffset());
             opened++;

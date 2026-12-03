@@ -32,6 +32,14 @@ once; changing one affects all its consumers. Edits support Undo/Redo, save the
 changed file, and wait for successful Gradle sync before automatic refresh. Ambiguous
 update summaries are not offered as version changes.
 
+Before a tree **Change Version** edits a shared declaration, a preview lists the
+statically resolved libraries and plugins affected, including other modules and
+unused entries in the same catalog. Choose **Change Version** to confirm or
+**Cancel** to leave files unchanged. Impact discovery runs in the background and
+does not require update results for the other consumers. Computed references may
+also be affected. If sources change while reviewing, run the action again to get
+a fresh preview. Single-consumer declarations are updated without this dialog.
+
 After **Check Dependency Updates** finishes, dependencies in `.gradle` and
 `.gradle.kts` files receive a warning underline. Hover over the warning to see
 the available version. The inspection

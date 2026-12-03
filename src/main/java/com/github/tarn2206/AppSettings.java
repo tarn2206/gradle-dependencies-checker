@@ -19,21 +19,21 @@ import org.jetbrains.annotations.Nullable;
 @Setter
 @State(name = "DependenciesCheckerSettings", storages = @Storage("dependencies-checker.xml"))
 public class AppSettings implements PersistentStateComponent<AppSettings> {
-    private List<Repo> repos;
-    private boolean autoRefresh;
-    private boolean ignoreUnstable = true;
-    private String unstablePatterns;
+    private static final String DEFAULT_UNSTABLE_PATTERNS = "alpha, beta, -M, incubator, rc, snapshot";
 
-    public static AppSettings load() {
-        var settings = ApplicationManager.getApplication().getService(AppSettings.class);
-        if (settings.repos == null || settings.repos.isEmpty()) {
-            settings.repos = List.of(new Repo(true, "Maven Central", "https://repo.maven.apache.org/maven2"),
-                                     new Repo(true, "Google’s Android", "https://dl.google.com/dl/android/maven2"));
-        }
-        if (settings.ignoreUnstable && StringUtils.isBlank(settings.unstablePatterns)) {
-            settings.unstablePatterns = "alpha, beta, -M, incubator, rc, snapshot";
-        }
-        return settings;
+    private List<Repo> repos = defaultRepos();
+    private boolean autoRefresh;
+    private boolean previewImpact = true;
+    private boolean ignoreUnstable = true;
+    private String unstablePatterns = DEFAULT_UNSTABLE_PATTERNS;
+
+    public static AppSettings getInstance() {
+        return ApplicationManager.getApplication().getService(AppSettings.class);
+    }
+
+    private static List<Repo> defaultRepos() {
+        return List.of(new Repo(true, "Maven Central", "https://repo.maven.apache.org/maven2"),
+                       new Repo(true, "Google’s Android", "https://dl.google.com/dl/android/maven2"));
     }
 
     @Override
@@ -44,6 +44,12 @@ public class AppSettings implements PersistentStateComponent<AppSettings> {
     @Override
     public void loadState(@NotNull AppSettings state) {
         XmlSerializerUtil.copyBean(state, this);
+        if (repos == null || repos.isEmpty()) {
+            repos = defaultRepos();
+        }
+        if (ignoreUnstable && StringUtils.isBlank(unstablePatterns)) {
+            unstablePatterns = DEFAULT_UNSTABLE_PATTERNS;
+        }
     }
 
     @Getter

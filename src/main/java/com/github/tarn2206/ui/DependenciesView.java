@@ -108,7 +108,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(
                 GradleDependencyCache.SYNC_COMPLETED,
                 () -> ApplicationManager.getApplication().invokeLater(() -> {
-                    if (isDisposed() || !AppSettings.load().isAutoRefresh()) return;
+                    if (isDisposed() || !AppSettings.getInstance().isAutoRefresh()) return;
                     scheduleAutomaticRefresh();
                 }));
     }
@@ -117,7 +117,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         syncRefreshAlarm.cancelAllRequests();
         syncRefreshAlarm.addRequest(() -> {
             if (isDisposed()) return;
-            if (refreshState.takeAutomaticRefresh(AppSettings.load().isAutoRefresh(),
+            if (refreshState.takeAutomaticRefresh(AppSettings.getInstance().isAutoRefresh(),
                                                    GradleSyncState.isSyncing(project), isIdle())) {
                 loadCached(false);
             } else if (refreshState.hasAutomaticRefresh()) {
@@ -166,7 +166,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
             return;
         }
         loadRevision = refreshState.revision();
-        refreshState.takeAutomaticRefresh(AppSettings.load().isAutoRefresh(), false, true);
+        refreshState.takeAutomaticRefresh(AppSettings.getInstance().isAutoRefresh(), false, true);
         worker.set(1);
 
         updateList.clear();
@@ -185,7 +185,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
             @Override
             public void onSuccess() {
                 if (isDisposed() || !isCurrentLoad()) return;
-                var settings = AppSettings.load();
+                var settings = AppSettings.getInstance();
                 tree.showSnapshot(snapshot, (dependency, node) -> checkForUpdate(dependency, node, settings));
             }
 

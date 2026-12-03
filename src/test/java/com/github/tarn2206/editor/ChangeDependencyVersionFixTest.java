@@ -173,7 +173,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
-        var settings = AppSettings.load();
+        var settings = AppSettings.getInstance();
         boolean previous = settings.isAutoRefresh();
         Disposer.register(getTestRootDisposable(), () -> settings.setAutoRefresh(previous));
         settings.setAutoRefresh(true);
@@ -210,7 +210,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     }
 
     public void testDisabledAutoRefreshStillAllowsEditUndoAndRedo() {
-        AppSettings.load().setAutoRefresh(false);
+        AppSettings.getInstance().setAutoRefresh(false);
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'");
         myFixture.configureFromExistingVirtualFile(file.getVirtualFile());
         apply(firstProblem(file));

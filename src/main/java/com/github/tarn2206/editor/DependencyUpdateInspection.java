@@ -51,9 +51,13 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
                 }
                 var updateAll = canUpdateAll ? ChangeDependencyVersionFix.updateAll(allTargets) : null;
                 for (var mark : marks) {
-                    var problem = holder.getManager().createProblemDescriptor(file, new TextRange(mark.start(), mark.end()),
-                                                                              mark.tooltip(), ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
-                                                                              isOnTheFly, fixes(mark, sources, updateAll));
+                    var problem = holder.getManager()
+                                        .createProblemDescriptor(file,
+                                                                 new TextRange(mark.start(), mark.end()),
+                                                                 mark.tooltip(),
+                                                                 ProblemHighlightType.GENERIC_ERROR_OR_WARNING,
+                                                                 isOnTheFly,
+                                                                 fixes(mark, sources, updateAll));
                     problem.setTextAttributes(UPDATE);
                     holder.registerProblem(problem);
                 }
@@ -95,7 +99,8 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
         List<DependencyDeclarations.Mark> marks;
         sources.put("", new Source(file, null));
         if (catalogFile) {
-            marks = DependencyDeclarations.catalogMarks(DependencyDeclarations.catalog(file.getText()), updates);
+            var catalog = DependencyDeclarations.catalog(file.getText());
+            marks = DependencyDeclarations.catalogMarks(catalog, updates == null ? allUpdates(List.of(), List.of(catalog)) : updates);
         } else {
             var root = buildRoot(file);
             var catalogs = findCatalogFiles(file, root, sources);
@@ -110,10 +115,41 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
                     });
             }
             var parent = file.getVirtualFile() == null ? null : file.getVirtualFile().getParent();
-            if (!Objects.equals(parent, root)) addProperties(variables, sources, findFile(file, parent, "gradle.properties"));
-            marks = DependencyDeclarations.scriptMarks(file.getText(), variables, catalogs, updates);
+            if (!Objects.equals(parent, root))
+                addProperties(variables, sources, findFile(file, parent, "gradle.properties"));
+            marks = DependencyDeclarations.scriptMarks(file.getText(), variables, catalogs,
+                                                       updates == null ? allUpdates(DependencyDeclarations.scriptCoordinates(file.getText(), variables), catalogs.values()) : updates);
         }
         return marks;
+    }
+
+    private static Map<String, String> allUpdates(List<String> coordinates, Iterable<DependencyDeclarations.Catalog> catalogs) {
+        var updates = new HashMap<String, String>();
+        coordinates.forEach(coordinate -> updates.put(coordinate, "0"));
+        for (var catalog : catalogs)
+            catalog.libraries().values().forEach(library -> updates.put(library.coordinate(), "0"));
+        return updates;
+    }
+
+    List<String> versionConsumers(PsiFile file, ChangeDependencyVersionFix.Target target) {
+        var sources = new HashMap<String, Source>();
+        // Null updates enumerates every statically resolved consumer, even without an available update.
+        var marks = findMarks(file, isCatalogFile(file), sources, null);
+        return marks.stream().filter(mark -> targets(mark, sources).stream()
+                                                                   .anyMatch(candidate -> candidate.file().equals(target.file())
+                                                                                          && candidate.range().equals(target.range())))
+                    .flatMap(mark -> mark.updateDetails().stream())
+                    .map(detail -> consumerLabel(detail, target.replacement()))
+                    .distinct().toList();
+    }
+
+    private static String consumerLabel(String detail, String version) {
+        var separator = detail.indexOf(' ');
+        var coordinate = detail.substring(0, separator);
+        var colon = coordinate.indexOf(':');
+        var plugin = colon > 0 && coordinate.substring(colon + 1).equals(coordinate.substring(0, colon) + ".gradle.plugin");
+        return (plugin ? "Plugin " + coordinate.substring(0, colon) : "Library " + coordinate)
+               + detail.substring(separator, detail.lastIndexOf(' ') + 1) + version;
     }
 
     private Map<String, DependencyDeclarations.Catalog> findCatalogFiles(PsiFile file, VirtualFile root, Map<String, Source> sources) {
@@ -142,7 +178,8 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
         var unique = targets.stream().distinct().toList();
         var currentFile = sources.get("").file();
         var warningRange = new TextRange(mark.start(), mark.end());
-        var atDeclaration = unique.stream().allMatch(target -> target.file().equals(currentFile) && warningRange.contains(target.range()));
+        var atDeclaration = unique.stream().allMatch(target -> target.file().equals(currentFile)
+                                                               && warningRange.contains(target.range()));
         var fixes = new ArrayList<LocalQuickFix>();
         if (atDeclaration) {
             fixes.add(new ChangeDependencyVersionFix(mark.latest(), unique));

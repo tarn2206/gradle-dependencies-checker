@@ -40,7 +40,7 @@ public class DependencySyncRefreshTest extends BasePlatformTestCase {
     protected void setUp() throws Exception {
         super.setUp();
         VfsRootAccess.allowRootAccess(getTestRootDisposable(), PathManager.getPluginsPath());
-        var settings = AppSettings.load();
+        var settings = AppSettings.getInstance();
         boolean previous = settings.isAutoRefresh();
         settings.setAutoRefresh(true);
         Disposer.register(getTestRootDisposable(), () -> settings.setAutoRefresh(previous));

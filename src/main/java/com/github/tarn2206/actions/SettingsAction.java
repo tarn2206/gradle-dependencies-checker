@@ -1,5 +1,6 @@
 package com.github.tarn2206.actions;
 
+import com.github.tarn2206.AppSettings;
 import com.github.tarn2206.editor.DependencyUpdateRefresh;
 import com.github.tarn2206.ui.SettingsDialog;
 import com.intellij.icons.AllIcons.General;
@@ -19,10 +20,10 @@ public class SettingsAction extends AnAction {
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
         var dialog = new SettingsDialog();
-        var autoRefresh = dialog.getSettings().isAutoRefresh();
+        var autoRefresh = AppSettings.getInstance().isAutoRefresh();
         if (dialog.showAndGet()) {
             dialog.saveSettings();
-            if (!autoRefresh && dialog.getSettings().isAutoRefresh()) {
+            if (!autoRefresh && AppSettings.getInstance().isAutoRefresh()) {
                 DependencyUpdateRefresh.refresh(project);
             }
         }
