@@ -1,15 +1,41 @@
 package com.github.tarn2206.ui;
 
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.io.File;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Predicate;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
 import javax.swing.ToolTipManager;
 import javax.swing.tree.DefaultMutableTreeNode;
 import javax.swing.tree.TreePath;
 
+import com.github.tarn2206.editor.DependencyDeclarationNavigation;
+import com.github.tarn2206.editor.DependencyTreeVersionChange;
 import com.github.tarn2206.tooling.BuildSnapshot;
 import com.github.tarn2206.tooling.Dependency;
 import com.github.tarn2206.tooling.ProjectInfo;
+import com.intellij.openapi.actionSystem.ActionManager;
+import com.intellij.openapi.actionSystem.ActionUpdateThread;
+import com.intellij.openapi.actionSystem.AnActionEvent;
+import com.intellij.openapi.actionSystem.CustomShortcutSet;
+import com.intellij.openapi.actionSystem.DefaultActionGroup;
+import com.intellij.openapi.actionSystem.KeyboardShortcut;
+import com.intellij.openapi.actionSystem.Shortcut;
+import com.intellij.openapi.fileEditor.OpenFileDescriptor;
+import com.intellij.openapi.project.DumbAwareAction;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.LocalFileSystem;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.util.PsiModificationTracker;
 import com.intellij.ui.treeStructure.Tree;
+import org.jetbrains.annotations.NotNull;
 
 /**
  * Owns tree structure and rendering. All methods run on the EDT.
@@ -17,11 +43,212 @@ import com.intellij.ui.treeStructure.Tree;
 final class DependenciesTree extends Tree {
     private final DefaultMutableTreeNode root = new DefaultMutableTreeNode();
     private final UpdatesTreeModel model = new UpdatesTreeModel(root);
+    private final Map<DefaultMutableTreeNode, List<File>> declarationFiles = new IdentityHashMap<>();
+    private final Map<DefaultMutableTreeNode, File> moduleBuildFiles = new IdentityHashMap<>();
+    private DeclarationSelection checkedSelection;
+    private long checkedModification = -1;
+    private long availabilityRequest;
+    private boolean declarationAvailable;
+    private boolean availabilityPending;
+    private DeclarationSelection checkedVersionSelection;
+    private String checkedVersion;
+    private long versionModification = -1;
+    private long versionRequest;
+    private boolean versionAvailable;
+    private boolean versionPending;
+
+    record DeclarationSelection(Dependency dependency, List<File> buildFiles) { }
 
     DependenciesTree() {
         setModel(model);
         setCellRenderer(new MyTreeCellRenderer());
         ToolTipManager.sharedInstance().registerComponent(this);
+    }
+
+    void installNavigation(Project project) {
+        addTreeSelectionListener(event -> {
+            canNavigate(project);
+            canChangeVersion(project);
+        });
+        var action = navigationAction(project);
+        var shortcuts = new ArrayList<Shortcut>();
+        shortcuts.add(new KeyboardShortcut(KeyStroke.getKeyStroke("ENTER"), null));
+        shortcuts.add(new KeyboardShortcut(KeyStroke.getKeyStroke("F4"), null));
+        var goToDeclaration = ActionManager.getInstance().getAction("GotoDeclaration");
+        if (goToDeclaration != null) shortcuts.addAll(List.of(goToDeclaration.getShortcutSet().getShortcuts()));
+        action.registerCustomShortcutSet(new CustomShortcutSet(shortcuts.toArray(Shortcut[]::new)), this);
+        setComponentPopupMenu(ActionManager.getInstance()
+                                          .createActionPopupMenu("DependencyUpdatesTree",
+                                                                 new DefaultActionGroup(action, versionChangeAction(project)))
+                                          .getComponent());
+        addMouseListener(new MouseAdapter() {
+            @Override
+            public void mousePressed(MouseEvent event) {
+                selectPopupRow(event);
+            }
+
+            @Override
+            public void mouseReleased(MouseEvent event) {
+                selectPopupRow(event);
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() == 2 && SwingUtilities.isLeftMouseButton(event)
+                    && getPathForLocation(event.getX(), event.getY()) != null
+                    && declarationSelection() != null) navigateSelected(project);
+            }
+        });
+    }
+
+    DumbAwareAction navigationAction(Project project) {
+        return new DumbAwareAction("Go to Declaration") {
+            @Override
+            public void actionPerformed(@NotNull AnActionEvent event) {
+                navigateSelected(project);
+            }
+
+            @Override
+            public void update(@NotNull AnActionEvent event) {
+                event.getPresentation().setEnabled(canNavigate(project));
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.EDT;
+            }
+        };
+    }
+
+    private boolean canNavigate(Project project) {
+        if (project.isDisposed()) return false;
+        var selection = declarationSelection();
+        var modification = PsiModificationTracker.getInstance(project).getModificationCount();
+        var uncommitted = PsiDocumentManager.getInstance(project).hasUncommitedDocuments();
+        if (selection == null) {
+            checkedSelection = null;
+            availabilityRequest++;
+            declarationAvailable = false;
+            availabilityPending = false;
+            return selectedModuleBuildFile() != null;
+        }
+        if (!selection.equals(checkedSelection) || modification != checkedModification
+            || (uncommitted && !availabilityPending)) {
+            checkedSelection = selection;
+            checkedModification = modification;
+            declarationAvailable = false;
+            availabilityPending = true;
+            var request = ++availabilityRequest;
+            DependencyDeclarationNavigation.checkAvailability(project, selection.buildFiles(), selection.dependency(), this, available -> {
+                if (request != availabilityRequest) return;
+                availabilityPending = false;
+                if (!selection.equals(declarationSelection())
+                    || modification != PsiModificationTracker.getInstance(project).getModificationCount()
+                    || PsiDocumentManager.getInstance(project).hasUncommitedDocuments()) {
+                    checkedModification = -1;
+                    return;
+                }
+                declarationAvailable = available;
+            });
+        }
+        return declarationAvailable && !uncommitted;
+    }
+    private void selectPopupRow(MouseEvent event) {
+        if (event.isPopupTrigger() || SwingUtilities.isRightMouseButton(event)) {
+            setSelectionPath(getPathForLocation(event.getX(), event.getY()));
+        }
+    }
+
+    DumbAwareAction versionChangeAction(Project project) {
+        return new DumbAwareAction("Change Version") {
+            @Override
+            public void actionPerformed(@NotNull AnActionEvent event) {
+                var selection = declarationSelection();
+                if (selection != null && canChangeVersion(project)) {
+                    DependencyTreeVersionChange.change(project, selection.buildFiles(), selection.dependency(), DependenciesTree.this);
+                }
+            }
+
+            @Override
+            public void update(@NotNull AnActionEvent event) {
+                var selection = declarationSelection();
+                var version = selection == null ? null : DependencyTreeVersionChange.availableVersion(selection.dependency());
+                event.getPresentation().setVisible(version != null);
+                event.getPresentation().setEnabled(canChangeVersion(project));
+                event.getPresentation().setText(version == null ? "Change Version" : "Change to " + version);
+            }
+
+            @Override
+            public @NotNull ActionUpdateThread getActionUpdateThread() {
+                return ActionUpdateThread.EDT;
+            }
+        };
+    }
+
+    private boolean canChangeVersion(Project project) {
+        if (project.isDisposed()) return false;
+        var selection = declarationSelection();
+        var version = selection == null ? null : DependencyTreeVersionChange.availableVersion(selection.dependency());
+        if (version == null) {
+            checkedVersionSelection = null;
+            versionRequest++;
+            versionAvailable = false;
+            versionPending = false;
+            return false;
+        }
+        var modification = PsiModificationTracker.getInstance(project).getModificationCount();
+        var uncommitted = PsiDocumentManager.getInstance(project).hasUncommitedDocuments();
+        if (!selection.equals(checkedVersionSelection) || !version.equals(checkedVersion)
+            || modification != versionModification || (uncommitted && !versionPending)) {
+            checkedVersionSelection = selection;
+            checkedVersion = version;
+            versionModification = modification;
+            versionAvailable = false;
+            versionPending = true;
+            var request = ++versionRequest;
+            DependencyTreeVersionChange.checkAvailability(project, selection.buildFiles(), selection.dependency(), version, this, available -> {
+                if (request != versionRequest) return;
+                versionPending = false;
+                if (!selection.equals(declarationSelection())
+                    || !version.equals(DependencyTreeVersionChange.availableVersion(selection.dependency()))
+                    || modification != PsiModificationTracker.getInstance(project).getModificationCount()
+                    || PsiDocumentManager.getInstance(project).hasUncommitedDocuments()) {
+                    versionModification = -1;
+                    return;
+                }
+                versionAvailable = available;
+            });
+        }
+        return versionAvailable && !uncommitted;
+    }
+
+    DeclarationSelection declarationSelection() {
+        if (getSelectionCount() != 1 || !(getLastSelectedPathComponent() instanceof DefaultMutableTreeNode node)) return null;
+        var files = declarationFiles.get(node);
+        if (files == null || !(node.getUserObject() instanceof Dependency dependency)) return null;
+        return new DeclarationSelection(dependency, files);
+    }
+
+    private void navigateSelected(Project project) {
+        if (project.isDisposed()) return;
+        var buildFile = selectedModuleBuildFile();
+        if (buildFile != null) {
+            new OpenFileDescriptor(project, buildFile, 0).navigate(true);
+            return;
+        }
+        var selection = declarationSelection();
+        if (selection != null && canNavigate(project)) {
+            DependencyDeclarationNavigation.navigate(project, selection.buildFiles(), selection.dependency(), this);
+        }
+    }
+
+    private VirtualFile selectedModuleBuildFile() {
+        if (getSelectionCount() != 1 || !(getLastSelectedPathComponent() instanceof DefaultMutableTreeNode node)
+            || !(node.getUserObject() instanceof Dependency dependency) || dependency.hasGroup()) return null;
+        var file = moduleBuildFiles.get(node);
+        // Consult the VFS cache only; action updates must not refresh the filesystem on the EDT.
+        var virtualFile = file == null ? null : LocalFileSystem.getInstance().findFileByIoFile(file);
+        return virtualFile != null && virtualFile.isValid() && !virtualFile.isDirectory() ? virtualFile : null;
     }
 
     boolean isOnlyUpdatable() {
@@ -38,8 +265,18 @@ final class DependenciesTree extends Tree {
     }
 
     void showLoading() {
+        declarationFiles.clear();
+        moduleBuildFiles.clear();
         root.removeAllChildren();
         root.setUserObject("loading...");
+        model.reload();
+    }
+
+    void showWaitingForSync() {
+        declarationFiles.clear();
+        moduleBuildFiles.clear();
+        root.removeAllChildren();
+        root.setUserObject("Waiting for Gradle sync");
         model.reload();
     }
 
@@ -75,6 +312,8 @@ final class DependenciesTree extends Tree {
     }
 
     void showSnapshot(BuildSnapshot snapshot, BiConsumer<Dependency, DefaultMutableTreeNode> checkUpdate) {
+        declarationFiles.clear();
+        moduleBuildFiles.clear();
         root.removeAllChildren();
         if (snapshot == null) {
             root.setUserObject("Cannot load project info");
@@ -82,12 +321,14 @@ final class DependenciesTree extends Tree {
             return;
         }
         var plugins = snapshot.plugins();
+        var info = snapshot.projectInfo();
         if (!plugins.isEmpty()) {
             var pluginsNode = new DefaultMutableTreeNode("Plugins");
             root.add(pluginsNode);
-            plugins.forEach(plugin -> addDependency(pluginsNode, plugin));
+            var buildFiles = allBuildFiles(info);
+            plugins.forEach(plugin -> addDependency(pluginsNode, plugin, buildFiles));
         }
-        addProject(root, snapshot.projectInfo(), snapshot);
+        addProject(root, info, snapshot, List.of());
         model.reload();
         for (int row = 0; row < getRowCount(); row++) expandRow(row);
 
@@ -102,18 +343,32 @@ final class DependenciesTree extends Tree {
         }
     }
 
-    private void addProject(DefaultMutableTreeNode node, ProjectInfo info, BuildSnapshot snapshot) {
+    private void addProject(DefaultMutableTreeNode node, ProjectInfo info, BuildSnapshot snapshot, List<File> ancestors) {
         node.setUserObject(new Dependency(info.name()));
-        snapshot.dependencies(info).forEach(dependency -> addDependency(node, dependency));
+        moduleBuildFiles.put(node, info.buildFile());
+        var files = new ArrayList<File>();
+        files.add(info.buildFile());
+        files.addAll(ancestors);
+        var buildFiles = List.copyOf(files);
+        snapshot.dependencies(info).forEach(dependency -> addDependency(node, dependency, buildFiles));
         for (var childInfo : info.children()) {
             var child = new DefaultMutableTreeNode();
             node.add(child);
-            addProject(child, childInfo, snapshot);
+            addProject(child, childInfo, snapshot, buildFiles);
         }
     }
 
-    private void addDependency(DefaultMutableTreeNode parent, Dependency dependency) {
-        parent.add(new DefaultMutableTreeNode(dependency));
+    private static List<File> allBuildFiles(ProjectInfo info) {
+        var files = new ArrayList<File>();
+        files.add(info.buildFile());
+        for (var child : info.children()) files.addAll(allBuildFiles(child));
+        return List.copyOf(files);
+    }
+
+    private void addDependency(DefaultMutableTreeNode parent, Dependency dependency, List<File> buildFiles) {
+        var node = new DefaultMutableTreeNode(dependency);
+        parent.add(node);
+        if (dependency.hasGroup()) declarationFiles.put(node, buildFiles);
     }
 
     void showError(DefaultMutableTreeNode node, Throwable error) {

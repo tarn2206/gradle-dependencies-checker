@@ -15,46 +15,42 @@ import org.apache.commons.lang3.StringUtils;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+@Getter
+@Setter
 @State(name = "DependenciesCheckerSettings", storages = @Storage("dependencies-checker.xml"))
-@Getter @Setter
-public class AppSettings implements PersistentStateComponent<AppSettings>
-{
+public class AppSettings implements PersistentStateComponent<AppSettings> {
     private List<Repo> repos;
+    private boolean autoRefresh;
     private boolean ignoreUnstable = true;
     private String unstablePatterns;
 
-    public static AppSettings getInstance()
-    {
+    public static AppSettings load() {
         var settings = ApplicationManager.getApplication().getService(AppSettings.class);
-        if (settings.repos == null || settings.repos.isEmpty())
-        {
+        if (settings.repos == null || settings.repos.isEmpty()) {
             settings.repos = List.of(new Repo(true, "Maven Central", "https://repo.maven.apache.org/maven2"),
                                      new Repo(true, "Google’s Android", "https://dl.google.com/dl/android/maven2"));
         }
-        if (settings.ignoreUnstable && StringUtils.isBlank(settings.unstablePatterns))
-        {
+        if (settings.ignoreUnstable && StringUtils.isBlank(settings.unstablePatterns)) {
             settings.unstablePatterns = "alpha, beta, -M, incubator, rc, snapshot";
         }
         return settings;
     }
 
     @Override
-    public @Nullable AppSettings getState()
-    {
+    public @Nullable AppSettings getState() {
         return this;
     }
 
     @Override
-    public void loadState(@NotNull AppSettings state)
-    {
+    public void loadState(@NotNull AppSettings state) {
         XmlSerializerUtil.copyBean(state, this);
     }
 
-    @Getter @Setter
+    @Getter
+    @Setter
     @AllArgsConstructor
     @NoArgsConstructor
-    public static class Repo
-    {
+    public static class Repo {
         private boolean active;
         private String name;
         private String url;
