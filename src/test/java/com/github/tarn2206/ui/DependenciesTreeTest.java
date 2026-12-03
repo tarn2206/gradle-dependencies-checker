@@ -9,12 +9,15 @@ import com.github.tarn2206.tooling.BuildSnapshot;
 import com.github.tarn2206.tooling.Dependency;
 import com.google.gson.Gson;
 import com.intellij.openapi.actionSystem.ActionUiKind;
+import com.intellij.openapi.actionSystem.AnAction;
 import com.intellij.openapi.actionSystem.AnActionEvent;
 import com.intellij.openapi.actionSystem.DataContext;
 import com.intellij.openapi.application.impl.NonBlockingReadActionImpl;
 import com.intellij.openapi.command.WriteCommandAction;
 import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiDocumentManager;
+import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl;
@@ -61,50 +64,59 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             assertTrue(event.getPresentation().isEnabled());
 
             if (versionChange) {
-                var dependency = (Dependency)library.getUserObject();
-                dependency.setLatestVersion("3.0");
-                action.update(event);
-                assertFalse(event.getPresentation().isEnabled());
-                assertEquals("Change to 3.0", event.getPresentation().getText());
-                dependency.setStatus("checking");
-                finishAvailabilityCheck();
-                action.update(event);
-                assertFalse(event.getPresentation().isEnabledAndVisible());
-                dependency.setStatus(null);
-                action.update(event);
-                finishAvailabilityCheck();
-                action.update(event);
-                assertTrue(event.getPresentation().isEnabledAndVisible());
+                assertVersionAvailabilityTracksUpdateState((Dependency)library.getUserObject(), action, event);
             }
 
-            var document = PsiDocumentManager.getInstance(getProject()).getDocument(file);
-            assertNotNull(document);
-            WriteCommandAction.runWriteCommandAction(getProject(), () -> document.setText("dependencies { implementation('example:library') }"));
-            action.update(event);
-            assertFalse(event.getPresentation().isEnabled());
-            PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
-            finishAvailabilityCheck();
-            action.update(event);
-            finishAvailabilityCheck();
-            action.update(event);
-            assertFalse(event.getPresentation().isEnabled());
-
-            WriteCommandAction.runWriteCommandAction(getProject(), () -> document.setText("dependencies { implementation('example:library:1.0') }"));
-            PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
-            action.update(event);
-            tree.setSelectionPath(new TreePath(((DefaultMutableTreeNode)root.getFirstChild()).getPath()));
-            action.update(event);
-            finishAvailabilityCheck();
-            action.update(event);
-            assertFalse(event.getPresentation().isEnabled());
-            tree.setSelectionPath(new TreePath(library.getPath()));
-            action.update(event);
-            finishAvailabilityCheck();
-            action.update(event);
-            assertTrue(event.getPresentation().isEnabled());
+            assertAvailabilityTracksSourceEditsAndSelection(tree, file, library, action, event);
         } finally {
             directory.tearDown();
         }
+    }
+
+    private static void assertVersionAvailabilityTracksUpdateState(Dependency dependency, AnAction action, AnActionEvent event) {
+        dependency.setLatestVersion("3.0");
+        action.update(event);
+        assertFalse(event.getPresentation().isEnabled());
+        assertEquals("Change to 3.0", event.getPresentation().getText());
+        dependency.setStatus("checking");
+        finishAvailabilityCheck();
+        action.update(event);
+        assertFalse(event.getPresentation().isEnabledAndVisible());
+        dependency.setStatus(null);
+        action.update(event);
+        finishAvailabilityCheck();
+        action.update(event);
+        assertTrue(event.getPresentation().isEnabledAndVisible());
+    }
+
+    private void assertAvailabilityTracksSourceEditsAndSelection(DependenciesTree tree, PsiFile file,
+                                                               DefaultMutableTreeNode library, AnAction action, AnActionEvent event) {
+        var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
+        var document = PsiDocumentManager.getInstance(getProject()).getDocument(file);
+        assertNotNull(document);
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> document.setText("dependencies { implementation('example:library') }"));
+        action.update(event);
+        assertFalse(event.getPresentation().isEnabled());
+        PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+        finishAvailabilityCheck();
+        action.update(event);
+        finishAvailabilityCheck();
+        action.update(event);
+        assertFalse(event.getPresentation().isEnabled());
+
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> document.setText("dependencies { implementation('example:library:1.0') }"));
+        PsiDocumentManager.getInstance(getProject()).commitAllDocuments();
+        action.update(event);
+        tree.setSelectionPath(new TreePath(((DefaultMutableTreeNode)root.getFirstChild()).getPath()));
+        action.update(event);
+        finishAvailabilityCheck();
+        action.update(event);
+        assertFalse(event.getPresentation().isEnabled());
+        tree.setSelectionPath(new TreePath(library.getPath()));
+        action.update(event);
+        finishAvailabilityCheck();
+        action.update(event);
+        assertTrue(event.getPresentation().isEnabled());
     }
 
     private static void finishAvailabilityCheck() {
@@ -127,29 +139,7 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             var action = tree.navigationAction(getProject());
             var event = AnActionEvent.createEvent(action, DataContext.EMPTY_CONTEXT, null, "test", ActionUiKind.NONE, null);
             var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
-            var nodes = root.depthFirstEnumeration();
-            int opened = 0;
-            while (nodes.hasMoreElements()) {
-                var node = (DefaultMutableTreeNode)nodes.nextElement();
-                if (!(node.getUserObject() instanceof Dependency dependency) || dependency.hasGroup()) continue;
-                tree.setSelectionPath(new TreePath(node.getPath()));
-                action.update(event);
-                if (dependency.getName().equals("other")) {
-                    assertFalse(event.getPresentation().isEnabled());
-                    continue;
-                }
-                assertTrue(event.getPresentation().isEnabled());
-                assertNull(tree.declarationSelection());
-                action.actionPerformed(event);
-                var editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
-                assertNotNull(editor);
-                var expected = dependency.getName().equals("root") ? rootFile : childFile;
-                assertSame(PsiDocumentManager.getInstance(getProject()).getDocument(PsiManager.getInstance(getProject()).findFile(expected)),
-                           editor.getDocument());
-                assertEquals(0, editor.getCaretModel().getOffset());
-                opened++;
-            }
-            assertEquals(2, opened);
+            assertModulesOpenOwnBuildFiles(tree, action, event, rootFile, childFile);
             tree.setSelectionPaths(new TreePath[]{new TreePath(root.getPath()), new TreePath(((DefaultMutableTreeNode)root.getFirstChild()).getPath())});
             action.update(event);
             assertFalse(event.getPresentation().isEnabled());
@@ -165,6 +155,34 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
         }
     }
 
+    private void assertModulesOpenOwnBuildFiles(DependenciesTree tree, AnAction action, AnActionEvent event,
+                                              VirtualFile rootFile, VirtualFile childFile) {
+        var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
+        var nodes = root.depthFirstEnumeration();
+        int opened = 0;
+        while (nodes.hasMoreElements()) {
+            var node = (DefaultMutableTreeNode)nodes.nextElement();
+            if (!(node.getUserObject() instanceof Dependency dependency) || dependency.hasGroup()) continue;
+            tree.setSelectionPath(new TreePath(node.getPath()));
+            action.update(event);
+            if (dependency.getName().equals("other")) {
+                assertFalse(event.getPresentation().isEnabled());
+                continue;
+            }
+            assertTrue(event.getPresentation().isEnabled());
+            assertNull(tree.declarationSelection());
+            action.actionPerformed(event);
+            var editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
+            assertNotNull(editor);
+            var expected = dependency.getName().equals("root") ? rootFile : childFile;
+            assertSame(PsiDocumentManager.getInstance(getProject()).getDocument(PsiManager.getInstance(getProject()).findFile(expected)),
+                       editor.getDocument());
+            assertEquals(0, editor.getCaretModel().getOffset());
+            opened++;
+        }
+        assertEquals(2, opened);
+    }
+
     public void testVersionMenuTracksSelectionAndUpdateState() {
         var tree = new DependenciesTree();
         tree.showSnapshot(snapshot(), (dependency, node) -> { });
@@ -176,25 +194,26 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
         var nodes = root.depthFirstEnumeration();
         while (nodes.hasMoreElements()) {
             var node = (DefaultMutableTreeNode)nodes.nextElement();
-            if (!(node.getUserObject() instanceof Dependency dependency) || !dependency.hasGroup()) continue;
-            tree.setSelectionPath(new TreePath(node.getPath()));
-            action.update(event);
-            assertFalse(event.getPresentation().isVisible());
-            dependency.setLatestVersion("2.0");
-            action.update(event);
-            assertTrue(event.getPresentation().isVisible());
-            assertFalse(event.getPresentation().isEnabled());
-            finishAvailabilityCheck();
-            action.update(event);
-            assertFalse(event.getPresentation().isEnabled());
-            assertEquals("Change to 2.0", event.getPresentation().getText());
-            dependency.setLatestVersion("3.0");
-            action.update(event);
-            assertEquals("Change to 3.0", event.getPresentation().getText());
-            dependency.setStatus("checking");
-            action.update(event);
-            assertFalse(event.getPresentation().isVisible());
-            break;
+            if ((node.getUserObject() instanceof Dependency dependency) && dependency.hasGroup()) {
+                tree.setSelectionPath(new TreePath(node.getPath()));
+                action.update(event);
+                assertFalse(event.getPresentation().isVisible());
+                dependency.setLatestVersion("2.0");
+                action.update(event);
+                assertTrue(event.getPresentation().isVisible());
+                assertFalse(event.getPresentation().isEnabled());
+                finishAvailabilityCheck();
+                action.update(event);
+                assertFalse(event.getPresentation().isEnabled());
+                assertEquals("Change to 2.0", event.getPresentation().getText());
+                dependency.setLatestVersion("3.0");
+                action.update(event);
+                assertEquals("Change to 3.0", event.getPresentation().getText());
+                dependency.setStatus("checking");
+                action.update(event);
+                assertFalse(event.getPresentation().isVisible());
+                break;
+            }
         }
         tree.showLoading();
         action.update(event);
