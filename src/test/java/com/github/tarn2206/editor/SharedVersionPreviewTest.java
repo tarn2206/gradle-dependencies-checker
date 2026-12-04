@@ -26,10 +26,10 @@ public class SharedVersionPreviewTest extends BasePlatformTestCase {
         AppSettings.getInstance().setPreviewImpact(false);
         var file = myFixture.addFileToProject("build.gradle", """
                                                               def v='1.0'
-                                                              implementation "example:first:$v"
-                                                              implementation "example:second:$v"
+                                                              implementation "immediately:first:$v"
+                                                              implementation "immediately:second:$v"
                                                               """);
-        var choice = DependencyTreeVersionChange.choices(List.of(file), new Dependency("example", "first", "1.0"), "2.0")
+        var choice = DependencyTreeVersionChange.choices(List.of(file), new Dependency("immediately", "first", "1.0"), "2.0")
                                                 .getFirst();
         SharedVersionPreview.show(getProject(), choice);
         assertTrue(file.getText().contains("def v='2.0'"));
@@ -98,10 +98,10 @@ public class SharedVersionPreviewTest extends BasePlatformTestCase {
     public void testLocalSharedVariableAndStalePreview() {
         var file = myFixture.addFileToProject("build.gradle", """
                                                               def v='1.0'
-                                                              implementation "example:first:$v"
-                                                              implementation "example:second:$v"
+                                                              implementation "preview:first:$v"
+                                                              implementation "preview:second:$v"
                                                               """);
-        var choice = DependencyTreeVersionChange.choices(List.of(file), new Dependency("example", "first", "1.0"), "2.0").getFirst();
+        var choice = DependencyTreeVersionChange.choices(List.of(file), new Dependency("preview", "first", "1.0"), "2.0").getFirst();
         assertEquals(2, SharedVersionPreview.consumers(List.of(file), choice.target()).size());
         var modification = PsiModificationTracker.getInstance(getProject()).getModificationCount();
         assertTrue(SharedVersionPreview.isCurrent(getProject(), modification));
