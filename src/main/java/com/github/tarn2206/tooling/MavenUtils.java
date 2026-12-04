@@ -3,7 +3,8 @@ package com.github.tarn2206.tooling;
 import java.util.ArrayList;
 import java.util.List;
 
-import com.github.tarn2206.AppSettings;
+import com.github.tarn2206.state.AppSettingsState;
+import com.github.tarn2206.state.Repo;
 import com.intellij.openapi.diagnostic.Logger;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.maven.artifact.versioning.ComparableVersion;
@@ -16,7 +17,7 @@ public final class MavenUtils {
 
     private MavenUtils() { }
 
-    public static void checkForUpdate(Dependency dependency, AppSettings settings) {
+    public static void checkForUpdate(Dependency dependency, AppSettingsState settings) {
         dependency.setLatestVersion(null);
         dependency.setAvailableUpdates(List.of());
         var updates = new ArrayList<Dependency.AvailableUpdate>();
@@ -36,14 +37,14 @@ public final class MavenUtils {
         if (!updates.isEmpty()) dependency.setLatestVersion(updates.getFirst().latest());
     }
 
-    private static void checkSelectedVersion(Dependency dependency, AppSettings settings) {
+    private static void checkSelectedVersion(Dependency dependency, AppSettingsState settings) {
         var unstablePatterns = settings.isIgnoreUnstable() ? settings.getUnstablePatterns() : null;
         var repositories = new ArrayList<>(settings.getRepos());
         if (dependency.getPluginId() != null || dependency.isBuildscriptPlugin()) {
             // Preserve configured repository priority; the portal is a fallback for plugin markers.
             var portal = "https://plugins.gradle.org/m2";
             if (repositories.stream().noneMatch(repo -> portal.equals(repo.getUrl()))) {
-                repositories.add(new AppSettings.Repo(true, "Gradle Plugin Portal", portal));
+                repositories.add(new Repo(true, "Gradle Plugin Portal", portal));
             }
         }
         for (var repository : repositories) {
@@ -73,7 +74,8 @@ public final class MavenUtils {
             }
         } catch (Exception e) {
             // Exception messages and causes can contain credentials or the original URL.
-            LOG.warn("Cannot check repository " + MavenRepositoryClient.sanitizeUrl(repository) + " (" + e.getClass().getSimpleName() + ")");
+            var sanitizeUrl = MavenRepositoryClient.sanitizeUrl(repository);
+            LOG.warn("Cannot check repository " + sanitizeUrl + " (" + e.getClass().getSimpleName() + ")");
         }
         return null;
     }

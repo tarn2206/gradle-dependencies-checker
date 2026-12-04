@@ -176,9 +176,9 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             var editor = FileEditorManager.getInstance(getProject()).getSelectedTextEditor();
             assertNotNull(editor);
             var expected = dependency.getName().equals("root") ? rootFile : childFile;
-            assertSame(PsiDocumentManager.getInstance(getProject())
-                                         .getDocument(PsiManager.getInstance(getProject()).findFile(expected)),
-                       editor.getDocument());
+            var expectedFile = PsiManager.getInstance(getProject()).findFile(expected);
+            assertNotNull(expectedFile);
+            assertSame(PsiDocumentManager.getInstance(getProject()).getDocument(expectedFile), editor.getDocument());
             assertEquals(0, editor.getCaretModel().getOffset());
             opened++;
         }

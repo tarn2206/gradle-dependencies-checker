@@ -1,9 +1,12 @@
 package com.github.tarn2206.ui;
 
-import java.util.List;
 import java.util.Arrays;
+import java.util.List;
 
 import com.github.tarn2206.AppSettings;
+import com.github.tarn2206.state.AppSettingsState;
+import com.github.tarn2206.state.Repo;
+import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.util.Disposer;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.ui.components.JBCheckBox;
@@ -11,6 +14,25 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.UIUtil;
 
 public class SettingsDialogTest extends BasePlatformTestCase {
+    public void testExistingDialogReadsChangedAndReloadedSettings() {
+        var settings = AppSettings.getInstance();
+        var dialog = dialog();
+        var autoRefresh = UIUtil.findComponentOfType(dialog.createCenterPanel(), JBCheckBox.class);
+        assertNotNull(autoRefresh);
+        assertTrue(autoRefresh.isSelected());
+
+        settings.setAutoRefresh(false);
+        dialog.loadSettings();
+        assertFalse(autoRefresh.isSelected());
+
+        var loaded = new AppSettingsState();
+        loaded.setAutoRefresh(true);
+        ApplicationManager.getApplication().getService(AppSettings.class).loadState(loaded);
+        assertSame(settings, AppSettings.getInstance());
+        dialog.loadSettings();
+        assertTrue(autoRefresh.isSelected());
+    }
+
     @Override
     protected void setUp() throws Exception {
         super.setUp();
@@ -27,15 +49,16 @@ public class SettingsDialogTest extends BasePlatformTestCase {
             settings.setIgnoreUnstable(ignoreUnstable);
             settings.setUnstablePatterns(patterns);
         });
-        settings.setRepos(List.of(new AppSettings.Repo(true, "Central", "https://repo.example")));
+        settings.setRepos(List.of(new Repo(true, "Central", "https://repo.example")));
         settings.setAutoRefresh(true);
         settings.setPreviewImpact(true);
     }
 
     public void testPreviewImpactSettingLoadsAndSaves() {
-        assertTrue(new AppSettings().isPreviewImpact());
+        assertTrue(new AppSettingsState().isPreviewImpact());
         var dialog = dialog();
         var panel = dialog.createCenterPanel();
+        assertNotNull(panel);
         var preview = Arrays.stream(panel.getComponents())
                             .filter(JBCheckBox.class::isInstance)
                             .map(JBCheckBox.class::cast)
@@ -74,7 +97,7 @@ public class SettingsDialogTest extends BasePlatformTestCase {
         var dialog = dialog();
         var table = UIUtil.findComponentOfType(dialog.createCenterPanel(), RepositoryTable.class);
         assertNotNull(table);
-        table.setRepos(List.of(new AppSettings.Repo(true, "Central", "https://repo.example")));
+        table.setRepos(List.of(new Repo(true, "Central", "https://repo.example")));
         dialog.saveSettings();
         assertEquals("Central", AppSettings.getInstance().getRepos().getFirst().getName());
 

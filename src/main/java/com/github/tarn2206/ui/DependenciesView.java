@@ -185,8 +185,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
             @Override
             public void onSuccess() {
                 if (isDisposed() || !isCurrentLoad()) return;
-                var settings = AppSettings.getInstance();
-                tree.showSnapshot(snapshot, (dependency, node) -> checkForUpdate(dependency, node, settings));
+                tree.showSnapshot(snapshot, DependenciesView.this::checkForUpdate);
             }
 
             @Override
@@ -201,7 +200,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         }.queue();
     }
 
-    private void checkForUpdate(Dependency dependency, DefaultMutableTreeNode node, AppSettings settings) {
+    private void checkForUpdate(Dependency dependency, DefaultMutableTreeNode node) {
         dependency.setStatus("check for updates...");
         tree.refreshRow(node);
         var alreadyChecking = updateList.stream().anyMatch(e -> sameUpdateCheck(e, dependency));
@@ -231,7 +230,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
             @Override
             public void run(@NotNull ProgressIndicator indicator) {
                 if (!isCurrentLoad()) return;
-                MavenUtils.checkForUpdate(checked, settings);
+                MavenUtils.checkForUpdate(checked, AppSettings.getInstance());
             }
 
             @Override

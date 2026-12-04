@@ -8,7 +8,7 @@ import javax.swing.JPanel;
 import javax.swing.ListSelectionModel;
 import javax.swing.table.DefaultTableModel;
 
-import com.github.tarn2206.AppSettings;
+import com.github.tarn2206.state.Repo;
 import com.intellij.openapi.actionSystem.ActionToolbarPosition;
 import com.intellij.ui.TableUtil;
 import com.intellij.ui.ToolbarDecorator;
@@ -16,7 +16,7 @@ import com.intellij.ui.table.JBTable;
 import com.intellij.util.ui.JBUI;
 
 public class RepositoryTable extends JPanel {
-    private final List<AppSettings.Repo> repos = new ArrayList<>();
+    private final List<Repo> repos = new ArrayList<>();
     private final DefaultTableModel model;
     private final JBTable table;
 
@@ -72,16 +72,15 @@ public class RepositoryTable extends JPanel {
         setColumnWidth(1, 200);
     }
 
-    public List<AppSettings.Repo> getRepos() {
+    public List<Repo> getRepos() {
         var cellEditor = table.getCellEditor();
         if (cellEditor != null) cellEditor.stopCellEditing();
-        return repos.stream().map(repo -> new AppSettings.Repo(repo.isActive(), repo.getName(), repo.getUrl()))
-                    .toList();
+        return repos.stream().map(repo -> new Repo(repo.isActive(), repo.getName(), repo.getUrl())).toList();
     }
 
-    public void setRepos(List<AppSettings.Repo> list) {
+    public void setRepos(List<Repo> list) {
         repos.clear();
-        list.forEach(repo -> repos.add(new AppSettings.Repo(repo.isActive(), repo.getName(), repo.getUrl())));
+        list.forEach(repo -> repos.add(new Repo(repo.isActive(), repo.getName(), repo.getUrl())));
         model.fireTableDataChanged();
     }
 
@@ -90,7 +89,7 @@ public class RepositoryTable extends JPanel {
         if (cellEditor != null) cellEditor.stopCellEditing();
 
         var row = repos.size();
-        repos.add(new AppSettings.Repo(true, "New Repo", "https://"));
+        repos.add(new Repo(true, "New Repo", "https://"));
         model.fireTableRowsInserted(row, row);
         TableUtil.editCellAt(table, row, 1);
     }
