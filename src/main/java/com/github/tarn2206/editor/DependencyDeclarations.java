@@ -270,6 +270,20 @@ final class DependencyDeclarations {
         return scriptMarks(source, externalVariables, Map.of("libs", catalog), updates);
     }
 
+    static List<String> scriptCoordinates(String source, Map<String, String> externalVariables) {
+        var values = new HashMap<>(externalVariables);
+        variables(source).forEach((name, value) -> values.put(name, value.text()));
+        var text = withoutComments(source, false);
+        var strings = STRING.matcher(text);
+        var coordinates = new ArrayList<String>();
+        while (strings.find()) {
+            var coordinate = resolveCoordinate(text, strings, values);
+            if (coordinate != null && coordinate.text().matches("[^:\\s]+:[^:\\s]+:[^:\\s]+"))
+                coordinates.add(coordinate.text());
+        }
+        return coordinates;
+    }
+
     static List<Mark> scriptMarks(String source, Map<String, String> externalVariables,
                                   Map<String, Catalog> catalogs, Map<String, String> updates) {
         var text = withoutComments(source, false);

@@ -15,13 +15,16 @@ import com.intellij.psi.PsiFile;
 import com.intellij.ui.SimpleListCellRenderer;
 import com.intellij.util.concurrency.AppExecutorUtil;
 
-/** Applies the editor's version quick fix to a declaration selected from the tree. */
+/**
+ * Applies the editor's version quick fix to a declaration selected from the tree.
+ */
 public final class DependencyTreeVersionChange {
     private DependencyTreeVersionChange() { }
 
     public static String availableVersion(Dependency dependency) {
         if (dependency == null || !dependency.hasGroup() || dependency.getVersion() == null
-            || dependency.getStatus() != null || dependency.getError() != null || dependency.getLatestVersion() == null) return null;
+            || dependency.getStatus() != null || dependency.getError() != null || dependency.getLatestVersion() == null)
+            return null;
         var details = dependency.availableUpdatesText();
         var version = details.isEmpty() ? dependency.getLatestVersion() : details;
         return version.matches("[A-Za-z0-9][\\w.+-]*") && !version.equals(dependency.getVersion()) ? version : null;
@@ -63,7 +66,7 @@ public final class DependencyTreeVersionChange {
         }
         return targets.stream().distinct().map(target -> new Choice(
                 new DependencyDeclarationNavigation.Target(target.file(), target.range()).label,
-                new ChangeDependencyVersionFix(version, List.of(target)))).toList();
+                new ChangeDependencyVersionFix(version, List.of(target)), target)).toList();
     }
 
     private static void showChoices(Project project, JComponent component, List<Choice> options) {
@@ -72,15 +75,15 @@ public final class DependencyTreeVersionChange {
             JBPopupFactory.getInstance().createMessage("No editable version declaration found.")
                           .showUnderneathOf(component);
         } else if (options.size() == 1) {
-            options.getFirst().fix().apply(project);
+            SharedVersionPreview.show(project, options.getFirst());
         } else {
             JBPopupFactory.getInstance().createPopupChooserBuilder(options)
                           .setTitle("Choose Version Declaration to Update")
                           .setRenderer(SimpleListCellRenderer.create("", Choice::label))
-                          .setItemChosenCallback(choice -> choice.fix().apply(project))
+                          .setItemChosenCallback(choice -> SharedVersionPreview.show(project, choice))
                           .createPopup().showUnderneathOf(component);
         }
     }
 
-    record Choice(String label, ChangeDependencyVersionFix fix) { }
+    record Choice(String label, ChangeDependencyVersionFix fix, ChangeDependencyVersionFix.Target target) { }
 }

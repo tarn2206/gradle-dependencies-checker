@@ -13,6 +13,7 @@ import com.intellij.codeInspection.ex.LocalInspectionToolWrapper;
 import com.intellij.openapi.actionSystem.IdeActions;
 import com.intellij.openapi.application.PathManager;
 import com.intellij.openapi.command.WriteCommandAction;
+import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.ui.Messages;
@@ -24,6 +25,7 @@ import com.intellij.psi.PsiFile;
 import com.intellij.testFramework.InspectionsKt;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.util.ui.UIUtil;
+import org.jetbrains.annotations.NotNull;
 
 import static org.junit.Assert.assertNotEquals;
 
@@ -79,10 +81,8 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         }, getTestRootDisposable());
         applyAll(firstProblem(script));
         assertEquals(1, invalidations);
-        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(PsiDocumentManager.getInstance(getProject())
-                                                                                          .getDocument(properties)));
-        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(PsiDocumentManager.getInstance(getProject())
-                                                                                          .getDocument(catalog)));
+        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(getDocument(properties)));
+        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(getDocument(catalog)));
         assertEquals("libraryVersion=2.0\n", properties.getText());
         assertTrue(catalog.getText().contains("other = \"example:other:3.0\""));
         assertTrue(catalog.getText().contains("unused = \"example:library:1.0\""));
@@ -92,16 +92,20 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         assertEquals(2, invalidations);
         assertEquals("libraryVersion=1.0\n", properties.getText());
         assertTrue(catalog.getText().contains("other = \"example:other:1.0\""));
-        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(PsiDocumentManager.getInstance(getProject())
-                                                                                          .getDocument(properties)));
-        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(PsiDocumentManager.getInstance(getProject())
-                                                                                          .getDocument(catalog)));
+        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(getDocument(properties)));
+        assertFalse(FileDocumentManager.getInstance().isDocumentUnsaved(getDocument(catalog)));
         myFixture.performEditorAction(IdeActions.ACTION_REDO);
         UIUtil.dispatchAllInvocationEvents();
         assertEquals(3, invalidations);
         assertEquals("libraryVersion=2.0\n", properties.getText());
         assertTrue(catalog.getText().contains("other = \"example:other:3.0\""));
         assertEquals(before, script.getText());
+    }
+
+    private @NotNull Document getDocument(PsiFile file) {
+        var document = PsiDocumentManager.getInstance(getProject()).getDocument(file);
+        assertNotNull(document);
+        return document;
     }
 
     public void testUpdateAllCatalogDeduplicatesAliasAndVersionWarnings() {
@@ -138,13 +142,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         publishTwoUpdates();
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'\nimplementation 'example:other:1.0'");
         var problem = firstProblem(file);
-        var manager = PsiDocumentManager.getInstance(getProject());
-        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
-            var document = manager.getDocument(file);
-            int offset = document.getText().lastIndexOf("1.0");
-            document.replaceString(offset, offset + 3, "4.0");
-            manager.commitAllDocuments();
-        });
+        changeVersion(file, "4.0");
         var before = file.getText();
         applyAll(problem);
         assertEquals(before, file.getText());
@@ -157,6 +155,17 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         var second = new Dependency("example", "other", "1.0");
         second.setLatestVersion("3.0");
         getProject().getService(DependencyUpdateHighlights.class).publish(getProject(), List.of(first, second));
+    }
+
+    private void changeVersion(PsiFile file, String version) {
+        var manager = PsiDocumentManager.getInstance(getProject());
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+            var document = manager.getDocument(file);
+            assertNotNull(document);
+            int offset = document.getText().lastIndexOf("1.0");
+            document.replaceString(offset, offset + 3, version);
+            manager.commitAllDocuments();
+        });
     }
 
     private void applyAll(ProblemDescriptor problem) {
@@ -173,7 +182,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
-        var settings = AppSettings.load();
+        var settings = AppSettings.getInstance();
         boolean previous = settings.isAutoRefresh();
         Disposer.register(getTestRootDisposable(), () -> settings.setAutoRefresh(previous));
         settings.setAutoRefresh(true);
@@ -210,7 +219,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     }
 
     public void testDisabledAutoRefreshStillAllowsEditUndoAndRedo() {
-        AppSettings.load().setAutoRefresh(false);
+        AppSettings.getInstance().setAutoRefresh(false);
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'");
         myFixture.configureFromExistingVirtualFile(file.getVirtualFile());
         apply(firstProblem(file));
@@ -277,13 +286,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     public void testStaleActionDoesNotOverwriteManualVersionEdit() {
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'");
         var problem = firstProblem(file);
-        var manager = PsiDocumentManager.getInstance(getProject());
-        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
-            var document = manager.getDocument(file);
-            int offset = document.getText().indexOf("1.0");
-            document.replaceString(offset, offset + 3, "3.0");
-            manager.commitAllDocuments();
-        });
+        changeVersion(file, "3.0");
         apply(problem);
         assertEquals("implementation 'example:library:3.0'", file.getText());
         assertEquals(0, invalidations);
@@ -308,9 +311,11 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     private ProblemDescriptor versionProblem(PsiFile file) {
         var holder = new ProblemsHolder(InspectionManager.getInstance(getProject()), file, true);
         file.accept(new DependencyUpdateInspection().buildVisitor(holder, true));
-        return holder.getResults().stream().filter(problem -> problem.getFixes() != null
-                                                              && Stream.of(problem.getFixes())
-                                                                       .anyMatch(fix -> fix.getName().equals("Change to 2.0")))
+        return holder.getResults()
+                     .stream()
+                     .filter(problem -> problem.getFixes() != null
+                                        && Stream.of(problem.getFixes())
+                                                 .anyMatch(fix -> fix.getName().equals("Change to 2.0")))
                      .findFirst().orElseThrow();
     }
 

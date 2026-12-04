@@ -13,7 +13,8 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
-import com.github.tarn2206.AppSettings;
+import com.github.tarn2206.state.AppSettingsState;
+import com.github.tarn2206.state.Repo;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.Rule;
@@ -33,7 +34,7 @@ public class MavenUtilsTest {
         var repository = temporary.newFolder().toPath();
         writeMetadata(repository, "maven-metadata.xml", "2.17.2");
         var settings = settings(true);
-        settings.setRepos(List.of(new AppSettings.Repo(true, "fixture", repository.toUri().toString())));
+        settings.setRepos(List.of(new Repo(true, "fixture", repository.toUri().toString())));
         for (var declared : List.of("2.17.0", "2.+", "[2,3)", "9.0")) {
             var dependency = new Dependency("example", "library", declared);
             dependency.setResolvedArtifacts(List.of(new ResolvedArtifact("example", "library", "2.17.1")));
@@ -55,7 +56,7 @@ public class MavenUtilsTest {
         var repository = temporary.newFolder().toPath();
         writeMetadata(repository, "maven-metadata.xml", "2.0");
         var settings = settings(true);
-        settings.setRepos(List.of(new AppSettings.Repo(true, "fixture", repository.toUri().toString())));
+        settings.setRepos(List.of(new Repo(true, "fixture", repository.toUri().toString())));
         var dependency = new Dependency("old", "replaced", "9.0");
         var outdated = new ResolvedArtifact("example", "library", "1.0");
         dependency.setResolvedArtifacts(List.of(new ResolvedArtifact("example", "library", "3.0"), outdated));
@@ -66,15 +67,11 @@ public class MavenUtilsTest {
 
     @Test
     public void checksLegacyPluginImplementationCoordinates() throws IOException {
-        var repository = temporary.newFolder().toPath();
-        var metadata = repository.resolve("example/legacy/maven-metadata.xml");
-        Files.createDirectories(metadata.getParent());
-        Files.writeString(metadata, """
-                                    <metadata><versioning><versions><version>1.0</version><version>2.0</version>
-                                    <version>3.0-RC1</version></versions></versioning></metadata>
-                                    """);
-        var settings = settings(true);
-        settings.setRepos(List.of(new AppSettings.Repo(true, "Fixture", repository.toUri().toString())));
+        var settings = createAppSettingsState("example/legacy/maven-metadata.xml",
+                                              """
+                                              <metadata><versioning><versions><version>1.0</version><version>2.0</version>
+                                              <version>3.0-RC1</version></versions></versioning></metadata>
+                                              """);
         var plugin = Dependency.classpathPlugin("example", "legacy", "1.0");
         MavenUtils.checkForUpdate(plugin, settings);
         assertEquals("2.0", plugin.getLatestVersion());
@@ -83,20 +80,26 @@ public class MavenUtilsTest {
 
     @Test
     public void checksPluginMarkerInConfiguredRepositoryBeforePortal() throws IOException {
-        var repository = temporary.newFolder().toPath();
-        var metadata = repository.resolve("example/plugin/example.plugin.gradle.plugin/maven-metadata.xml");
-        Files.createDirectories(metadata.getParent());
-        Files.writeString(metadata, """
-                                    <metadata><versioning><versions>
-                                    <version>1.0</version><version>2.0</version><version>3.0-RC1</version>
-                                    </versions></versioning></metadata>
-                                    """);
-        var settings = settings(true);
-        settings.setRepos(List.of(new AppSettings.Repo(true, "Fixture", repository.toUri().toString())));
+        var settings = createAppSettingsState("example/plugin/example.plugin.gradle.plugin/maven-metadata.xml",
+                                              """
+                                              <metadata><versioning><versions>
+                                              <version>1.0</version><version>2.0</version><version>3.0-RC1</version>
+                                              </versions></versioning></metadata>
+                                              """);
         var plugin = Dependency.plugin("example.plugin", "1.0");
         MavenUtils.checkForUpdate(plugin, settings);
         assertEquals("2.0", plugin.getLatestVersion());
         assertNull(plugin.getError());
+    }
+
+    private AppSettingsState createAppSettingsState(String path, String content) throws IOException {
+        var repository = temporary.newFolder().toPath();
+        var metadata = repository.resolve(path);
+        Files.createDirectories(metadata.getParent());
+        Files.writeString(metadata, content);
+        var settings = settings(true);
+        settings.setRepos(List.of(new Repo(true, "Fixture", repository.toUri().toString())));
+        return settings;
     }
 
     @Test
@@ -141,18 +144,18 @@ public class MavenUtilsTest {
         return read(xml, settings(ignoreUnstable));
     }
 
-    private static AppSettings settings(boolean ignoreUnstable) {
-        var settings = new AppSettings();
+    private static AppSettingsState settings(boolean ignoreUnstable) {
+        var settings = new AppSettingsState();
         settings.setIgnoreUnstable(ignoreUnstable);
         settings.setUnstablePatterns("alpha, beta, rc, snapshot");
         return settings;
     }
 
-    private static String read(String xml, AppSettings settings) throws IOException {
+    private static String read(String xml, AppSettingsState settings) throws IOException {
         return readDocument("<metadata><versioning>" + xml + "</versioning></metadata>", settings);
     }
 
-    private static String readDocument(String xml, AppSettings settings) throws IOException {
+    private static String readDocument(String xml, AppSettingsState settings) throws IOException {
         var input = new ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8));
         var unstablePatterns = settings.isIgnoreUnstable() ? settings.getUnstablePatterns() : null;
         return MavenUtils.selectVersion(MavenMetadata.read(input), unstablePatterns);
@@ -262,7 +265,7 @@ public class MavenUtilsTest {
         writeMetadata(repo, "maven-metadata-local.xml", "1.0-rc2", "1.0-rc10", "1.0-rc1");
         for (var location : List.of(repo.toUri().toString(), repo.toString())) {
             var settings = settings(false);
-            settings.setRepos(List.of(new AppSettings.Repo(true, "local", location)));
+            settings.setRepos(List.of(new Repo(true, "local", location)));
             var dependency = new Dependency("example", "library", "1.0-rc2");
             dependency.setError("old error");
             MavenUtils.checkForUpdate(dependency, settings);
@@ -283,10 +286,10 @@ public class MavenUtilsTest {
         writeMetadata(second, "maven-metadata-local.xml", "9.0");
         var settings = settings(true);
         settings.setRepos(List.of(
-                new AppSettings.Repo(false, "disabled", second.toUri().toString()),
-                new AppSettings.Repo(true, "missing", missing.toUri().toString()),
-                new AppSettings.Repo(true, "first", first.toUri().toString()),
-                new AppSettings.Repo(true, "second", second.toUri().toString())));
+                new Repo(false, "disabled", second.toUri().toString()),
+                new Repo(true, "missing", missing.toUri().toString()),
+                new Repo(true, "first", first.toUri().toString()),
+                new Repo(true, "second", second.toUri().toString())));
         var dependency = new Dependency("example", "library", "1.0");
         MavenUtils.checkForUpdate(dependency, settings);
         assertEquals("2.0", dependency.getLatestVersion());
@@ -319,7 +322,8 @@ public class MavenUtilsTest {
             var base = "http://127.0.0.1:" + server.getAddress().getPort();
             var settings = settings(true);
             settings.setRepos(Stream.of("empty", "unstable", "usable", "unused")
-                                    .map(name -> new AppSettings.Repo(true, name, base + "/" + name)).toList());
+                                    .map(name -> new Repo(true, name, base + "/" + name))
+                                    .toList());
             var dependency = new Dependency("example", "library", "1.0");
             dependency.setError("previous error");
             MavenUtils.checkForUpdate(dependency, settings);

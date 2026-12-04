@@ -61,7 +61,7 @@ public final class DependencyUpdateRefresh {
     }
 
     public static void refresh(Project project) {
-        if (project.isDisposed() || !AppSettings.load().isAutoRefresh()) return;
+        if (project.isDisposed() || !AppSettings.getInstance().isAutoRefresh()) return;
         // Install the sync listener, but do not invalidate a cache load in progress:
         // get() would otherwise start another Gradle invocation before the IDE sync.
         GradleDependencyCache.getInstance(project);
