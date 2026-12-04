@@ -44,8 +44,9 @@ public class DependencyUpdateInspectionTest extends BasePlatformTestCase {
                                 .toList();
         assertEquals(1, warnings.size());
         assertEquals(text.indexOf("0.8.11"), warnings.getFirst().getStartOffset());
-        assertEquals(EffectType.WAVE_UNDERSCORE, warnings.getFirst()
-                .getTextAttributes(catalog, myFixture.getEditor().getColorsScheme()).getEffectType());
+        var attr = warnings.getFirst().getTextAttributes(catalog, myFixture.getEditor().getColorsScheme());
+        assertNotNull(attr);
+        assertEquals(EffectType.WAVE_UNDERSCORE, attr.getEffectType());
         var fixes = problem.getFixes();
         assertNotNull(fixes);
         assertInstanceOf(fixes[0], ChangeDependencyVersionFix.class).apply(getProject());
@@ -138,7 +139,7 @@ public class DependencyUpdateInspectionTest extends BasePlatformTestCase {
             assertEquals("Direct inspection for " + name, name.endsWith("toml") ? 2 : 1,
                          inspect(myFixture.getFile()).getResults().size());
             var warnings = myFixture.doHighlighting().stream()
-                                    .filter(info -> "Dependency update is available: example:library 1.0 → 2.0".equals(info.getDescription()))
+                                    .filter(info -> "Dependency update is available example:library:1.0 → 2.0".equals(info.getDescription()))
                                     .toList();
             assertEquals(name + " language=" + myFixture.getFile().getLanguage()
                          + " updates=" + getProject().getService(DependencyUpdateHighlights.class).getUpdates(),

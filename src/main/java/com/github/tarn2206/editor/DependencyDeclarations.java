@@ -39,13 +39,11 @@ final class DependencyDeclarations {
 
     record Mark(int start, int end, List<Edit> edits, String latest, List<String> updateDetails) {
         Mark(int start, int end, List<Edit> edits, String latest, String coordinate) {
-            this(start, end, edits, latest,
-                 List.of(coordinate.substring(0, coordinate.lastIndexOf(':')) + " "
-                         + coordinate.substring(coordinate.lastIndexOf(':') + 1) + " → " + latest));
+            this(start, end, edits, latest, List.of(coordinate + " → " + latest));
         }
 
         String tooltip() {
-            return "Dependency update is available: " + String.join("; ", updateDetails);
+            return "Dependency update is available " + String.join("; ", updateDetails);
         }
     }
 

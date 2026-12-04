@@ -92,4 +92,31 @@ public class DependencyRefreshStateTest {
         assertTrue(state.syncFinished("already-running", true));
         assertTrue(state.takeAutomaticRefresh(true, false, true));
     }
+
+    @Test
+    public void initialLoadResumesAfterSyncWithAutoRefreshDisabled() {
+        var state = new DependencyRefreshState();
+        assertTrue(state.syncFinished("already-running", true));
+        assertFalse(state.takeAutomaticRefresh(false, true, true, true));
+        assertTrue(state.hasAutomaticRefresh());
+        assertFalse(state.takeAutomaticRefresh(false, true, false, false));
+        assertTrue(state.takeAutomaticRefresh(false, true, false, true));
+        assertFalse(state.takeAutomaticRefresh(false, true, false, true));
+
+        state.syncStarted("next");
+        assertTrue(state.syncFinished("next", true));
+        assertFalse(state.takeAutomaticRefresh(false, false, false, true));
+        assertFalse(state.hasAutomaticRefresh());
+    }
+
+    @Test
+    public void initialLoadWaitsForSuccessfulSyncWithAutoRefreshDisabled() {
+        var state = new DependencyRefreshState();
+        state.syncStarted("failed");
+        assertFalse(state.syncFinished("failed", false));
+        assertFalse(state.takeAutomaticRefresh(false, true, false, true));
+        state.syncStarted("retry");
+        assertTrue(state.syncFinished("retry", true));
+        assertTrue(state.takeAutomaticRefresh(false, true, false, true));
+    }
 }

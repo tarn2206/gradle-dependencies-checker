@@ -82,12 +82,12 @@ public class DependencyDeclarationsTest {
         var updates = Map.of("example:first:1.0", "2.0", "example:second:1.0", "3.0");
         var shared = DependencyDeclarations.catalogMarks(catalog, updates).stream()
                                            .filter(mark -> mark.updateDetails().size() == 2).findFirst().orElseThrow();
-        assertTrue(shared.tooltip().contains("example:first 1.0 → 2.0"));
-        assertTrue(shared.tooltip().contains("example:second 1.0 → 3.0"));
+        assertTrue(shared.tooltip().contains("example:first:1.0 → 2.0"));
+        assertTrue(shared.tooltip().contains("example:second:1.0 → 3.0"));
         var bundle = DependencyDeclarations.scriptMarks("implementation(libs.bundles.all)", Map.of(), catalog, updates)
                                            .getFirst();
-        assertTrue(bundle.tooltip().contains("example:first 1.0 → 2.0"));
-        assertTrue(bundle.tooltip().contains("example:second 1.0 → 3.0"));
+        assertTrue(bundle.tooltip().contains("example:first:1.0 → 2.0"));
+        assertTrue(bundle.tooltip().contains("example:second:1.0 → 3.0"));
     }
 
     private static final Map<String, String> UPDATES = Map.of("example:library:1.0", "2.0");

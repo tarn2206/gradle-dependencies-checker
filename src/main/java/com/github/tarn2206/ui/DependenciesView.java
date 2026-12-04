@@ -43,6 +43,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
     private final DependenciesTree tree = new DependenciesTree();
     private final DependencyRefreshState refreshState;
     private long loadRevision;
+    private boolean initialLoadPending = true;
     private final AtomicInteger worker = new AtomicInteger();
     // Only accessed on the EDT; background tasks receive individual dependencies.
     private final List<Dependency> updateList = new ArrayList<>();
@@ -88,7 +89,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         actions.add(commonActions.createCollapseAllAction(treeExpander, tree));
 
         actions.addSeparator();
-        actions.add(new SettingsAction(project));
+        actions.add(new SettingsAction());
 
         var actionToolbar = ActionManager.getInstance().createActionToolbar("Dependency Updates Toolbar", actions, true);
         actionToolbar.setTargetComponent(this);
@@ -108,7 +109,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         project.getMessageBus().connect(toolWindow.getDisposable()).subscribe(
                 GradleDependencyCache.SYNC_COMPLETED,
                 () -> ApplicationManager.getApplication().invokeLater(() -> {
-                    if (isDisposed() || !AppSettings.getInstance().isAutoRefresh()) return;
+                    if (isDisposed()) return;
                     scheduleAutomaticRefresh();
                 }));
     }
@@ -117,7 +118,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
         syncRefreshAlarm.cancelAllRequests();
         syncRefreshAlarm.addRequest(() -> {
             if (isDisposed()) return;
-            if (refreshState.takeAutomaticRefresh(AppSettings.getInstance().isAutoRefresh(),
+            if (refreshState.takeAutomaticRefresh(AppSettings.getInstance().isAutoRefresh(), initialLoadPending,
                                                    GradleSyncState.isSyncing(project), isIdle())) {
                 loadCached(false);
             } else if (refreshState.hasAutomaticRefresh()) {
@@ -171,7 +172,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
 
         updateList.clear();
         project.getService(DependencyUpdateHighlights.class).publish(project, List.of());
-        tree.showLoading();
+        tree.showLoading(project.getName());
 
         new Task.Backgroundable(project, "Load project " + project.getName(), true) {
             private BuildSnapshot snapshot;
@@ -185,6 +186,7 @@ public class DependenciesView extends SimpleToolWindowPanel {
             @Override
             public void onSuccess() {
                 if (isDisposed() || !isCurrentLoad()) return;
+                initialLoadPending = false;
                 tree.showSnapshot(snapshot, DependenciesView.this::checkForUpdate);
             }
 

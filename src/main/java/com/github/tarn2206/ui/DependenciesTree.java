@@ -56,6 +56,8 @@ final class DependenciesTree extends Tree {
     private long versionRequest;
     private boolean versionAvailable;
     private boolean versionPending;
+    private boolean hasSnapshot;
+    private boolean initialLoadComplete;
 
     record DeclarationSelection(Dependency dependency, List<File> buildFiles) { }
 
@@ -264,15 +266,26 @@ final class DependenciesTree extends Tree {
         return UpdatesTreeModel.updateCount(root) > 0;
     }
 
-    void showLoading() {
+    void showLoading(String projectName) {
+        if (hasSnapshot) return;
         declarationFiles.clear();
         moduleBuildFiles.clear();
         root.removeAllChildren();
-        root.setUserObject("loading...");
+        root.setUserObject("Load project " + projectName);
         model.reload();
     }
 
     void showWaitingForSync() {
+        if (initialLoadComplete) {
+            // Waiting is only an initial-load placeholder, never a replacement for existing results.
+            var nodes = root.depthFirstEnumeration();
+            while (nodes.hasMoreElements()) {
+                var node = (DefaultMutableTreeNode)nodes.nextElement();
+                if (node.getUserObject() instanceof Dependency dependency) dependency.setStatus(null);
+            }
+            repaint();
+            return;
+        }
         declarationFiles.clear();
         moduleBuildFiles.clear();
         root.removeAllChildren();
@@ -312,6 +325,8 @@ final class DependenciesTree extends Tree {
     }
 
     void showSnapshot(BuildSnapshot snapshot, BiConsumer<Dependency, DefaultMutableTreeNode> checkUpdate) {
+        hasSnapshot = snapshot != null;
+        if (hasSnapshot) initialLoadComplete = true;
         declarationFiles.clear();
         moduleBuildFiles.clear();
         root.removeAllChildren();

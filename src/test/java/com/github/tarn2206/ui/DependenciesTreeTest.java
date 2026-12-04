@@ -24,6 +24,55 @@ import com.intellij.testFramework.fixtures.impl.TempDirTestFixtureImpl;
 import com.intellij.util.ui.UIUtil;
 
 public class DependenciesTreeTest extends BasePlatformTestCase {
+    public void testWaitingAndBackgroundLoadingPreserveExistingTree() {
+        var tree = new DependenciesTree();
+        tree.showSnapshot(snapshot(), (dependency, node) -> dependency.setStatus("check for updates..."));
+        var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
+        var project = root.getUserObject();
+        var firstChild = root.getFirstChild();
+        var selection = new TreePath(((DefaultMutableTreeNode)firstChild).getPath());
+        tree.setSelectionPath(selection);
+        int rows = tree.getRowCount();
+
+        tree.showWaitingForSync();
+        tree.showLoading("test-project");
+
+        assertSame(project, root.getUserObject());
+        assertSame(firstChild, root.getFirstChild());
+        assertEquals(selection, tree.getSelectionPath());
+        assertEquals(rows, tree.getRowCount());
+        var nodes = root.depthFirstEnumeration();
+        while (nodes.hasMoreElements()) {
+            var node = (DefaultMutableTreeNode)nodes.nextElement();
+            if (node.getUserObject() instanceof Dependency dependency) assertNull(dependency.getStatus());
+        }
+        tree.showSnapshot(snapshot(), (dependency, node) -> { });
+        assertNotSame(firstChild, root.getFirstChild());
+    }
+
+    public void testWaitingWithoutDataShowsSyncMessage() {
+        var tree = new DependenciesTree();
+        tree.showWaitingForSync();
+        var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
+        assertEquals("Waiting for Gradle sync", root.getUserObject());
+        assertEquals(0, root.getChildCount());
+    }
+
+    public void testWaitingNeverReturnsAfterInitialLoadEvenIfLaterLoadHasNoSnapshot() {
+        var tree = new DependenciesTree();
+        tree.showWaitingForSync();
+        tree.showSnapshot(snapshot(), (dependency, node) -> { });
+        tree.showSnapshot(null, (dependency, node) -> { });
+        var root = (DefaultMutableTreeNode)tree.getModel().getRoot();
+        var message = root.getUserObject();
+
+        tree.showWaitingForSync();
+        tree.showWaitingForSync();
+
+        assertEquals("Cannot load project info", message);
+        assertEquals(message, root.getUserObject());
+    }
+
     public void testNavigationAvailabilityTracksSourceAndSelection() throws Exception {
         assertAvailabilityTracksSourceAndSelection(false);
     }
@@ -125,7 +174,7 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
         UIUtil.dispatchAllInvocationEvents();
     }
 
-    public void testModuleNavigationOpensOwnBuildFileAndClearsOnRefresh() throws Exception {
+    public void testModuleNavigationRemainsAvailableWhileWaitingForSync() throws Exception {
         var directory = new TempDirTestFixtureImpl();
         directory.setUp();
         try {
@@ -147,7 +196,7 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             tree.showWaitingForSync();
             tree.setSelectionPath(new TreePath(root.getPath()));
             action.update(event);
-            assertFalse(event.getPresentation().isEnabled());
+            assertTrue(event.getPresentation().isEnabled());
             tree.showSnapshot(null, (dependency, node) -> { });
             action.update(event);
             assertFalse(event.getPresentation().isEnabled());
@@ -217,7 +266,7 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
                 break;
             }
         }
-        tree.showLoading();
+        tree.showLoading("test-project");
         action.update(event);
         assertFalse(event.getPresentation().isVisible());
     }
@@ -250,8 +299,9 @@ public class DependenciesTreeTest extends BasePlatformTestCase {
             dependencies++;
         }
         assertEquals(3, dependencies);
-        tree.showLoading();
-        assertNull(tree.declarationSelection());
+        var selection = tree.declarationSelection();
+        tree.showLoading("test-project");
+        assertEquals(selection, tree.declarationSelection());
     }
 
     public void testFilteredDependencyRetainsDeclarationAndRefreshClearsIt() {

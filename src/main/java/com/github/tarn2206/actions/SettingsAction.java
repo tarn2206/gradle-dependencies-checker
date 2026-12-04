@@ -1,7 +1,7 @@
 package com.github.tarn2206.actions;
 
 import com.github.tarn2206.AppSettings;
-import com.github.tarn2206.editor.DependencyUpdateRefresh;
+import com.github.tarn2206.tooling.GradleDependencyCache;
 import com.github.tarn2206.ui.SettingsDialog;
 import com.intellij.icons.AllIcons.General;
 import com.intellij.openapi.actionSystem.AnAction;
@@ -10,22 +10,23 @@ import com.intellij.openapi.project.Project;
 import org.jetbrains.annotations.NotNull;
 
 public class SettingsAction extends AnAction {
-    private final Project project;
-
-    public SettingsAction(Project project) {
+    public SettingsAction() {
         super("Settings", "Configure repositories and dependency update preferences", General.GearPlain);
-        this.project = project;
     }
 
     @Override
     public void actionPerformed(@NotNull AnActionEvent e) {
         var dialog = new SettingsDialog();
-        var autoRefresh = AppSettings.getInstance().isAutoRefresh();
         if (dialog.showAndGet()) {
             dialog.saveSettings();
-            if (!autoRefresh && AppSettings.getInstance().isAutoRefresh()) {
-                DependencyUpdateRefresh.refresh(project);
-            }
+            applySavedSettings(e.getProject());
+        }
+    }
+
+    static void applySavedSettings(Project project) {
+        // Enabling auto refresh only subscribes to future syncs; it does not change build inputs.
+        if (project != null && AppSettings.getInstance().isAutoRefresh()) {
+            GradleDependencyCache.getInstance(project);
         }
     }
 }

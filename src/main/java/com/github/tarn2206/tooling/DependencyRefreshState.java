@@ -46,7 +46,12 @@ public final class DependencyRefreshState {
     }
 
     public synchronized boolean takeAutomaticRefresh(boolean enabled, boolean syncing, boolean idle) {
-        if (!enabled) automaticRefresh = false;
+        return takeAutomaticRefresh(enabled, false, syncing, idle);
+    }
+
+    public synchronized boolean takeAutomaticRefresh(boolean enabled, boolean initialLoadPending, boolean syncing, boolean idle) {
+        // Opening the view requests its first load independently of subsequent auto refreshes.
+        if (!enabled && !initialLoadPending) automaticRefresh = false;
         if (!automaticRefresh || waitingForSync || syncing || !idle) return false;
         automaticRefresh = false;
         return true;
