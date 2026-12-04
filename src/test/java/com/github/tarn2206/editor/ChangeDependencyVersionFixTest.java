@@ -142,14 +142,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         publishTwoUpdates();
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'\nimplementation 'example:other:1.0'");
         var problem = firstProblem(file);
-        var manager = PsiDocumentManager.getInstance(getProject());
-        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
-            var document = manager.getDocument(file);
-            assertNotNull(document);
-            int offset = document.getText().lastIndexOf("1.0");
-            document.replaceString(offset, offset + 3, "4.0");
-            manager.commitAllDocuments();
-        });
+        changeVersion(file, "4.0");
         var before = file.getText();
         applyAll(problem);
         assertEquals(before, file.getText());
@@ -162,6 +155,17 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
         var second = new Dependency("example", "other", "1.0");
         second.setLatestVersion("3.0");
         getProject().getService(DependencyUpdateHighlights.class).publish(getProject(), List.of(first, second));
+    }
+
+    private void changeVersion(PsiFile file, String version) {
+        var manager = PsiDocumentManager.getInstance(getProject());
+        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
+            var document = manager.getDocument(file);
+            assertNotNull(document);
+            int offset = document.getText().lastIndexOf("1.0");
+            document.replaceString(offset, offset + 3, version);
+            manager.commitAllDocuments();
+        });
     }
 
     private void applyAll(ProblemDescriptor problem) {
@@ -282,14 +286,7 @@ public class ChangeDependencyVersionFixTest extends BasePlatformTestCase {
     public void testStaleActionDoesNotOverwriteManualVersionEdit() {
         var file = myFixture.addFileToProject("build.gradle", "implementation 'example:library:1.0'");
         var problem = firstProblem(file);
-        var manager = PsiDocumentManager.getInstance(getProject());
-        WriteCommandAction.runWriteCommandAction(getProject(), () -> {
-            var document = manager.getDocument(file);
-            assertNotNull(document);
-            int offset = document.getText().indexOf("1.0");
-            document.replaceString(offset, offset + 3, "3.0");
-            manager.commitAllDocuments();
-        });
+        changeVersion(file, "3.0");
         apply(problem);
         assertEquals("implementation 'example:library:3.0'", file.getText());
         assertEquals(0, invalidations);

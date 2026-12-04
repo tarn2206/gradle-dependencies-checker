@@ -67,14 +67,11 @@ public class MavenUtilsTest {
 
     @Test
     public void checksLegacyPluginImplementationCoordinates() throws IOException {
-        var repository = temporary.newFolder().toPath();
-        createMetadataFile(repository.resolve("example/legacy/maven-metadata.xml"),
-                           """
-                           <metadata><versioning><versions><version>1.0</version><version>2.0</version>
-                           <version>3.0-RC1</version></versions></versioning></metadata>
-                           """);
-        var settings = settings(true);
-        settings.setRepos(List.of(new Repo(true, "Fixture", repository.toUri().toString())));
+        var settings = createAppSettingsState("example/legacy/maven-metadata.xml",
+                                              """
+                                              <metadata><versioning><versions><version>1.0</version><version>2.0</version>
+                                              <version>3.0-RC1</version></versions></versioning></metadata>
+                                              """);
         var plugin = Dependency.classpathPlugin("example", "legacy", "1.0");
         MavenUtils.checkForUpdate(plugin, settings);
         assertEquals("2.0", plugin.getLatestVersion());
@@ -83,24 +80,26 @@ public class MavenUtilsTest {
 
     @Test
     public void checksPluginMarkerInConfiguredRepositoryBeforePortal() throws IOException {
-        var repository = temporary.newFolder().toPath();
-        createMetadataFile(repository.resolve("example/plugin/example.plugin.gradle.plugin/maven-metadata.xml"),
-                           """
-                           <metadata><versioning><versions>
-                           <version>1.0</version><version>2.0</version><version>3.0-RC1</version>
-                           </versions></versioning></metadata>
-                           """);
-        var settings = settings(true);
-        settings.setRepos(List.of(new Repo(true, "Fixture", repository.toUri().toString())));
+        var settings = createAppSettingsState("example/plugin/example.plugin.gradle.plugin/maven-metadata.xml",
+                                              """
+                                              <metadata><versioning><versions>
+                                              <version>1.0</version><version>2.0</version><version>3.0-RC1</version>
+                                              </versions></versioning></metadata>
+                                              """);
         var plugin = Dependency.plugin("example.plugin", "1.0");
         MavenUtils.checkForUpdate(plugin, settings);
         assertEquals("2.0", plugin.getLatestVersion());
         assertNull(plugin.getError());
     }
 
-    private void createMetadataFile(Path path, String content) throws IOException {
-        Files.createDirectories(path.getParent());
-        Files.writeString(path, content);
+    private AppSettingsState createAppSettingsState(String path, String content) throws IOException {
+        var repository = temporary.newFolder().toPath();
+        var metadata = repository.resolve(path);
+        Files.createDirectories(metadata.getParent());
+        Files.writeString(metadata, content);
+        var settings = settings(true);
+        settings.setRepos(List.of(new Repo(true, "Fixture", repository.toUri().toString())));
+        return settings;
     }
 
     @Test
