@@ -30,6 +30,14 @@ gradle.projectsEvaluated {
                 // Inspect only directly declared classpath artifacts; helper/transitive libraries
                 // without Gradle plugin descriptors are not plugins.
                 def legacyPlugins = []
+                // Core plugin versions follow Gradle; JaCoCo's independently updatable tool does not.
+                if (targetProject.pluginManager.hasPlugin('jacoco')) {
+                    def toolVersion = targetProject.extensions.getByName('jacoco').toolVersion
+                    if (toolVersion) {
+                        legacyPlugins.add([id: 'jacoco', group: 'org.jacoco', name: 'org.jacoco.core',
+                                           version: toolVersion])
+                    }
+                }
                 def buildscriptConfigurations = targetProject.buildscript.configurations
                 if (buildscriptConfigurations.names.contains('classpath')) {
                     def classpath = buildscriptConfigurations.named('classpath').get()

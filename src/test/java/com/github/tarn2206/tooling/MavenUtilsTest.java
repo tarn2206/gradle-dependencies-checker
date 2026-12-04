@@ -15,6 +15,7 @@ import java.util.stream.Stream;
 
 import com.github.tarn2206.state.AppSettingsState;
 import com.github.tarn2206.state.Repo;
+import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpServer;
 
 import org.junit.Rule;
@@ -26,6 +27,32 @@ import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 public class MavenUtilsTest {
+    @Test
+    public void checksJacocoToolVersionFromSnapshotUsingMavenCoordinates() throws IOException {
+        var json = """
+                   [{"path":":","name":"root","buildFile":"build.gradle","dependencies":[],
+                     "plugins":[{"id":"jacoco","group":"org.jacoco","name":"org.jacoco.core","version":"0.8.11"},
+                                {"id":"jacoco","group":"org.jacoco","name":"org.jacoco.core","version":"0.8.12"}]}]
+                   """;
+        var snapshot = new BuildSnapshot(new Gson().fromJson(json, BuildSnapshot.ModuleEntry[].class));
+        var settings = createAppSettingsState("org/jacoco/org.jacoco.core/maven-metadata.xml", """
+                <metadata><versioning><versions><version>0.8.11</version><version>0.8.12</version>
+                <version>0.9.0-RC1</version></versions></versioning></metadata>
+                """);
+        var plugins = snapshot.plugins();
+        assertEquals(2, plugins.size());
+        var outdated = plugins.getFirst();
+        assertEquals("jacoco:0.8.11", outdated.toString());
+        assertEquals(List.of(new ResolvedArtifact("org.jacoco", "org.jacoco.core", "0.8.11")), outdated.updateTargets());
+        MavenUtils.checkForUpdate(outdated, settings);
+        assertEquals("0.8.12", outdated.getLatestVersion());
+        assertEquals("0.8.12", outdated.availableUpdatesText());
+        assertNull(outdated.getError());
+        var current = plugins.getLast();
+        MavenUtils.checkForUpdate(current, settings);
+        assertNull(current.getLatestVersion());
+    }
+
     @Rule
     public TemporaryFolder temporary = new TemporaryFolder();
 

@@ -18,6 +18,81 @@ import com.intellij.testFramework.InspectionsKt;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 
 public class DependencyUpdateInspectionTest extends BasePlatformTestCase {
+    public void testJacocoCatalogVersionHighlightsActualUsageAndQuickFixChangesToml() {
+        VfsRootAccess.allowRootAccess(getTestRootDisposable(), PathManager.getPluginsPath());
+        var dependency = new Dependency("org.jacoco", "org.jacoco.core", "0.8.11");
+        dependency.setLatestVersion("0.8.12");
+        var highlights = getProject().getService(DependencyUpdateHighlights.class);
+        highlights.publish(getProject(), List.of(dependency));
+        myFixture.addFileToProject("settings.gradle.kts", "");
+        var text = "[versions]\ncoverage = '0.8.11'\njacocoUnused = '0.8.11'\n";
+        var catalog = myFixture.addFileToProject("gradle/libs.versions.toml", text);
+        var scriptText = "jacoco { toolVersion = libs.versions.coverage.get() }";
+        var script = myFixture.addFileToProject("app/build.gradle.kts", scriptText);
+        myFixture.addFileToProject("other/build.gradle", scriptText);
+        var problems = inspect(catalog).getResults();
+        assertEquals(1, problems.size());
+        var problem = problems.getFirst();
+        assertEquals(text.indexOf("0.8.11"), problem.getTextRangeInElement().getStartOffset());
+        assertEquals("0.8.11", problem.getTextRangeInElement().substring(text));
+        assertTrue(problem.getDescriptionTemplate().contains("org.jacoco:org.jacoco.core"));
+        myFixture.enableInspections(new DependencyUpdateInspection());
+        myFixture.configureFromExistingVirtualFile(catalog.getVirtualFile());
+        var warnings = myFixture.doHighlighting().stream()
+                                .filter(info -> info.getDescription() != null
+                                                && info.getDescription().contains("org.jacoco:org.jacoco.core"))
+                                .toList();
+        assertEquals(1, warnings.size());
+        assertEquals(text.indexOf("0.8.11"), warnings.getFirst().getStartOffset());
+        assertEquals(EffectType.WAVE_UNDERSCORE, warnings.getFirst()
+                .getTextAttributes(catalog, myFixture.getEditor().getColorsScheme()).getEffectType());
+        var fixes = problem.getFixes();
+        assertNotNull(fixes);
+        assertInstanceOf(fixes[0], ChangeDependencyVersionFix.class).apply(getProject());
+        assertEquals(text.replace("coverage = '0.8.11'", "coverage = '0.8.12'"), catalog.getText());
+        assertEquals(scriptText, script.getText());
+        assertFalse(inspect(catalog).hasResults());
+        highlights.publish(getProject(), List.of());
+        assertFalse(inspect(catalog).hasResults());
+    }
+
+    public void testJacocoCustomCatalogHighlightDoesNotLeakAcrossIncludedBuilds() {
+        var dependency = new Dependency("org.jacoco", "org.jacoco.core", "0.8.11");
+        dependency.setLatestVersion("0.8.12");
+        getProject().getService(DependencyUpdateHighlights.class).publish(getProject(), List.of(dependency));
+        myFixture.addFileToProject("settings.gradle.kts", """
+                dependencyResolutionManagement {
+                    versionCatalogs { create("tools") { from(files("gradle/tools.toml")) } }
+                }
+                """);
+        var text = "[versions]\ncoverage-tool='0.8.11'\n";
+        var custom = myFixture.addFileToProject("gradle/tools.toml", text);
+        var unused = myFixture.addFileToProject("gradle/libs.versions.toml", text);
+        myFixture.addFileToProject("build.gradle.kts", "jacoco { toolVersion = tools.versions.coverage.tool.get() }");
+        myFixture.addFileToProject("included/settings.gradle", "");
+        var included = myFixture.addFileToProject("included/gradle/libs.versions.toml", text);
+        myFixture.addFileToProject("included/build.gradle", "// jacoco { toolVersion = libs.versions.coverage.tool.get() }");
+        assertEquals(1, inspect(custom).getResults().size());
+        assertFalse(inspect(unused).hasResults());
+        assertFalse(inspect(included).hasResults());
+    }
+
+    public void testJacocoToolVersionOffersEditorQuickFix() {
+        var dependency = new Dependency("org.jacoco", "org.jacoco.core", "0.8.11");
+        dependency.setPluginId("jacoco");
+        dependency.setLatestVersion("0.8.12");
+        getProject().getService(DependencyUpdateHighlights.class).publish(getProject(), List.of(dependency));
+        var file = myFixture.addFileToProject("build.gradle.kts", "jacoco { toolVersion = \"0.8.11\" }");
+        var results = inspect(file).getResults();
+        assertEquals(1, results.size());
+        var problem = results.getFirst();
+        var fixes = problem.getFixes();
+        assertNotNull(fixes);
+        assertEquals("Change to 0.8.12", fixes[0].getName());
+        assertInstanceOf(fixes[0], ChangeDependencyVersionFix.class).apply(getProject());
+        assertEquals("jacoco { toolVersion = \"0.8.12\" }", file.getText());
+    }
+
     public void testPropertiesWithManyBlankLinesAndLineBoundaries() {
         var dependency = new Dependency("example", "library", "1.0");
         dependency.setLatestVersion("2.0");

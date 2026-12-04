@@ -9,6 +9,26 @@ Plugin Download page
 
 <https://plugins.jetbrains.com/plugin/14243-check-for-dependency-updates>
 
+JaCoCo tool updates
+----------------------------------------
+
+Projects applying the Gradle `jacoco` plugin appear under **Plugins** as
+`jacoco:<toolVersion>`. Update checks use `org.jacoco:org.jacoco.core` Maven
+metadata and the evaluated `jacoco.toolVersion`, including values supplied by
+variables or convention plugins and Gradle's default when no value is set.
+Different tool versions across subprojects are checked separately. This checks
+the JaCoCo tool, not the core plugin bundled with Gradle. **Change to &lt;version&gt;**
+can update literal `toolVersion` assignments inside `jacoco { ... }` or direct
+`jacoco.toolVersion = ...` assignments in Groovy and Kotlin Gradle scripts.
+Simple variable references (including shared Gradle properties) update their
+declaration while keeping the reference intact. Catalog version references such as
+`toolVersion = libs.versions.jacoco.get()` update the corresponding string in
+the TOML `[versions]` section. Custom catalogs, renamed default catalogs, and
+aliases containing hyphens or underscores are supported. Rich version constraints
+are not rewritten. These assignments also support
+editor warnings, navigation, shared-version previews, and Undo. Computed
+expressions and implicit Gradle defaults are not automatically rewritten.
+
 Editor warnings
 ----------------------------------------
 

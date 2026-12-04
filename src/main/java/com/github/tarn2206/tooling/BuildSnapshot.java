@@ -54,6 +54,10 @@ public final class BuildSnapshot {
                       .map(entry -> {
                           var dependency = entry.id() != null ? Dependency.plugin(entry.id(), entry.version())
                                                               : Dependency.classpathPlugin(entry.group(), entry.name(), entry.version());
+                          if (entry.id() != null && entry.group() != null && entry.name() != null) {
+                              dependency = new Dependency(entry.group(), entry.name(), entry.version());
+                              dependency.setPluginId(entry.id());
+                          }
                           if (entry.resolved() != null && entry.resolved().isValid())
                               dependency.setResolvedArtifacts(List.of(entry.resolved()));
                           return dependency;

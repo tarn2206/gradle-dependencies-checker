@@ -14,11 +14,14 @@ import com.intellij.codeInspection.ProblemHighlightType;
 import com.intellij.codeInspection.ProblemsHolder;
 import com.intellij.openapi.editor.colors.CodeInsightColors;
 import com.intellij.openapi.editor.colors.TextAttributesKey;
+import com.intellij.openapi.progress.ProgressManager;
 import com.intellij.openapi.util.TextRange;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiElementVisitor;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.PsiManager;
+import com.intellij.psi.search.FilenameIndex;
+import com.intellij.psi.search.GlobalSearchScope;
 import org.jetbrains.annotations.NotNull;
 
 public final class DependencyUpdateInspection extends LocalInspectionTool {
@@ -101,6 +104,11 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
         if (catalogFile) {
             var catalog = DependencyDeclarations.catalog(file.getText());
             marks = DependencyDeclarations.catalogMarks(catalog, updates == null ? allUpdates(List.of(), List.of(catalog)) : updates);
+            if (updates != null && updates.keySet().stream().anyMatch(key -> key.startsWith("org.jacoco:org.jacoco.core:"))) {
+                var combined = new ArrayList<>(marks);
+                combined.addAll(jacocoCatalogMarks(file, updates));
+                marks = DependencyDeclarations.merge(combined);
+            }
         } else {
             var root = buildRoot(file);
             var catalogs = findCatalogFiles(file, root, sources);
@@ -117,10 +125,40 @@ public final class DependencyUpdateInspection extends LocalInspectionTool {
             var parent = file.getVirtualFile() == null ? null : file.getVirtualFile().getParent();
             if (!Objects.equals(parent, root))
                 addProperties(variables, sources, findFile(file, parent, "gradle.properties"));
-            marks = DependencyDeclarations.scriptMarks(file.getText(), variables, catalogs,
-                                                       updates == null ? allUpdates(DependencyDeclarations.scriptCoordinates(file.getText(), variables), catalogs.values()) : updates);
+            if (updates == null) {
+                var coordinates = DependencyDeclarations.scriptCoordinates(file.getText(), variables, catalogs);
+                updates = allUpdates(coordinates, catalogs.values());
+            }
+            marks = DependencyDeclarations.scriptMarks(file.getText(), variables, catalogs, updates);
         }
         return marks;
+    }
+
+    private List<DependencyDeclarations.Mark> jacocoCatalogMarks(PsiFile catalogFile, Map<String, String> updates) {
+        var result = new ArrayList<DependencyDeclarations.Mark>();
+        var project = catalogFile.getProject();
+        var scope = GlobalSearchScope.projectScope(project);
+        var scripts = new ArrayList<>(FilenameIndex.getAllFilesByExt(project, "gradle", scope));
+        scripts.addAll(FilenameIndex.getAllFilesByExt(project, "kts", scope));
+        var root = buildRoot(catalogFile);
+        var catalogSources = new HashMap<String, Source>();
+        var catalogs = findCatalogFiles(catalogFile, root, catalogSources);
+        for (var virtualFile : scripts) {
+            ProgressManager.checkCanceled();
+            if (!virtualFile.getName().endsWith(".gradle") && !virtualFile.getName().endsWith(".gradle.kts")) continue;
+            var script = PsiManager.getInstance(project).findFile(virtualFile);
+            if (script == null || !Objects.equals(root, buildRoot(script))) continue;
+            for (var mark : JacocoToolDeclarations.marks(script.getText(), Map.of(), catalogs, updates)) {
+                for (var edit : mark.edits()) {
+                    var source = catalogSources.get(edit.source());
+                    if (source == null || !source.file().equals(catalogFile)) continue;
+                    var localEdit = new DependencyDeclarations.Edit("", edit.start(), edit.end(), edit.expected(), edit.replacement());
+                    result.add(new DependencyDeclarations.Mark(edit.start(), edit.end(), List.of(localEdit),
+                                                               mark.latest(), mark.updateDetails()));
+                }
+            }
+        }
+        return result;
     }
 
     private static Map<String, String> allUpdates(List<String> coordinates, Iterable<DependencyDeclarations.Catalog> catalogs) {

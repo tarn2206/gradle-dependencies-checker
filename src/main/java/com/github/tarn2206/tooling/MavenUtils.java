@@ -40,7 +40,8 @@ public final class MavenUtils {
     private static void checkSelectedVersion(Dependency dependency, AppSettingsState settings) {
         var unstablePatterns = settings.isIgnoreUnstable() ? settings.getUnstablePatterns() : null;
         var repositories = new ArrayList<>(settings.getRepos());
-        if (dependency.getPluginId() != null || dependency.isBuildscriptPlugin()) {
+        if ((dependency.getPluginId() != null && dependency.getName().endsWith(".gradle.plugin"))
+            || dependency.isBuildscriptPlugin()) {
             // Preserve configured repository priority; the portal is a fallback for plugin markers.
             var portal = "https://plugins.gradle.org/m2";
             if (repositories.stream().noneMatch(repo -> portal.equals(repo.getUrl()))) {

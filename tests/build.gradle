@@ -19,10 +19,12 @@ def prepareFixture = tasks.register('prepareFixture') {
             """.stripIndent())
         }
         writeFile('settings.gradle', "rootProject.name = 'fixture'; include 'child', 'empty'")
-        writeFile('child/build.gradle', "plugins { id 'java-library' }; dependencies { implementation 'fixture:child-only:1' }")
-        writeFile('empty/build.gradle', "plugins { id 'java-library' }")
+        writeFile('child/build.gradle', "plugins { id 'java-library'; id 'jacoco' }; jacoco { toolVersion = '0.8.11' }; dependencies { implementation 'fixture:child-only:1' }")
+        writeFile('empty/build.gradle', "plugins { id 'java-library'; id 'jacoco' }")
         writeFile('build.gradle', '''
-            plugins { id 'java-library' }
+            plugins { id 'java-library'; id 'jacoco' }
+            def coverageVersion = '0.8.12'
+            jacoco { toolVersion = coverageVersion }
             allprojects { repositories { maven { url = rootProject.uri('repository') } } }
             configurations {
                 specialImplementation { canBeResolved = false; canBeConsumed = false }
@@ -86,6 +88,11 @@ tasks.register('testDirectDependencies') {
             assert data[0].parentPath == (module ? ':' : null) : "Incorrect subtree parent: $path"
             assert new File(data[0].buildFile).isFile() : "Missing build file: $path"
             def entries = data[0].dependencies
+            def jacoco = data[0].plugins.findAll { it.id == 'jacoco' }
+            assert jacoco.size() == 1 : "Expected JaCoCo tool for $path"
+            assert jacoco[0].group == 'org.jacoco' && jacoco[0].name == 'org.jacoco.core'
+            assert jacoco[0].version
+            if (module != 'empty') assert jacoco[0].version == (module == 'child' ? '0.8.11' : '0.8.12')
             def names = entries.collect { it.name }.unique().sort()
             def expected = [
                 '': ['bom', 'declaration-only', 'direct', 'managed', 'missing', 'old', 'substituted-project', 'test-only'],

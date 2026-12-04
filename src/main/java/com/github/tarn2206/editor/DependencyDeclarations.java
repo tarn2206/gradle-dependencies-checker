@@ -53,7 +53,7 @@ final class DependencyDeclarations {
 
     record Library(String coordinate, Value declaration, Value version) { }
 
-    record Catalog(Map<String, Library> libraries, Map<String, List<String>> bundles) { }
+    record Catalog(Map<String, Library> libraries, Map<String, List<String>> bundles, Map<String, Value> versions) { }
 
     private record ResolvedCoordinate(String text, int end, List<String> variables) { }
 
@@ -148,7 +148,9 @@ final class DependencyDeclarations {
         for (var part : sections) {
             readCatalogSection(text, sections, part, versions, libraries, bundles);
         }
-        return new Catalog(Map.copyOf(libraries), Map.copyOf(bundles));
+        var accessors = new HashMap<String, Value>();
+        versions.forEach((name, value) -> accessors.put(accessor(name), value));
+        return new Catalog(Map.copyOf(libraries), Map.copyOf(bundles), Map.copyOf(accessors));
     }
 
     private static List<Value> sections(String text) {
@@ -270,7 +272,7 @@ final class DependencyDeclarations {
         return scriptMarks(source, externalVariables, Map.of("libs", catalog), updates);
     }
 
-    static List<String> scriptCoordinates(String source, Map<String, String> externalVariables) {
+    static List<String> scriptCoordinates(String source, Map<String, String> externalVariables, Map<String, Catalog> catalogs) {
         var values = new HashMap<>(externalVariables);
         variables(source).forEach((name, value) -> values.put(name, value.text()));
         var text = withoutComments(source, false);
@@ -281,6 +283,9 @@ final class DependencyDeclarations {
             if (coordinate != null && coordinate.text().matches("[^:\\s]+:[^:\\s]+:[^:\\s]+"))
                 coordinates.add(coordinate.text());
         }
+        for (var mark : JacocoToolDeclarations.marks(source, externalVariables, catalogs, null)) {
+            coordinates.add("org.jacoco:org.jacoco.core:" + mark.edits().getFirst().expected());
+        }
         return coordinates;
     }
 
@@ -289,6 +294,7 @@ final class DependencyDeclarations {
         var text = withoutComments(source, false);
         var strings = STRING.matcher(text);
         var marks = findMarks(source, text, strings, externalVariables, updates);
+        marks.addAll(JacocoToolDeclarations.marks(source, externalVariables, catalogs, updates));
         addCatalogMarks(marks, maskStrings(text), catalogs, updates);
         return merge(marks);
     }
@@ -430,7 +436,7 @@ final class DependencyDeclarations {
         return List.of(new Edit(source, value.start() + colon + 1, value.end(), current, latest));
     }
 
-    private static List<Mark> merge(List<Mark> marks) {
+    static List<Mark> merge(List<Mark> marks) {
         var merged = new LinkedHashMap<String, Mark>();
         for (var mark : marks) {
             var key = mark.start() + ":" + mark.end();
